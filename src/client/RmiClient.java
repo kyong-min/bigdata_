@@ -15,8 +15,12 @@ public class RmiClient {
     private static final Logger LOGGER = Logger.getLogger(RmiClient.class.getName());
 
     public static void main(String[] args) {
-        String empId = "user1";
-        String imagePath = "C:/fracs/dataset/user1.jpg";
+        if (args.length != 2) {
+            System.err.println("Usage: client.RmiClient <employee_id> <image_path>");
+            return;
+        }
+        String empId = args[0];
+        String imagePath = args[1];
 
         try {
             // RMI 객체 찾기

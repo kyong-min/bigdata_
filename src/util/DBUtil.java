@@ -1,19 +1,20 @@
 package util;
 
-import java.sql.*;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 
 public class DBUtil {
-	private static final String URL = "jdbc:mysql://localhost:3306/employee_access_db";
-    private static final String USER = "project_user";
-    private static final String PASSWORD = "1837";
+    private static final String DEFAULT_URL =
+            "jdbc:mysql://localhost:3306/employee_access_db?connectTimeout=5000&socketTimeout=5000";
 
     public static Connection getConnection() throws SQLException {
-        return DriverManager.getConnection(URL, USER, PASSWORD);
-    }
-
-    public static void close(Connection conn, Statement stmt, ResultSet rs) {
-        try { if(rs != null) rs.close(); } catch (Exception ignored) {}
-        try { if(stmt != null) stmt.close(); } catch (Exception ignored) {}
-        try { if(conn != null) conn.close(); } catch (Exception ignored) {}
+        String url = System.getenv().getOrDefault("EMPLOYEE_DB_URL", DEFAULT_URL);
+        String user = System.getenv().getOrDefault("EMPLOYEE_DB_USER", "project_user");
+        String password = System.getenv("EMPLOYEE_DB_PASSWORD");
+        if (password == null || password.isBlank()) {
+            throw new SQLException("Set EMPLOYEE_DB_PASSWORD before connecting to MySQL.");
+        }
+        return DriverManager.getConnection(url, user, password);
     }
 }

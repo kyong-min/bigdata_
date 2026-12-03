@@ -4,12 +4,12 @@ import os
 print("🟢 실행 시작")
 
 # OpenCV 설치 경로의 haarcascade XML 파일 경로
-cascade_path = r"C:\Users\YONG\AppData\Local\Programs\Python\Python313\Lib\site-packages\cv2\data\haarcascade_frontalface_default.xml"
+cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
 
 # 파일 존재 여부 확인
 if not os.path.exists(cascade_path):
     print(f"❌ Haar Cascade 파일이 존재하지 않습니다: {cascade_path}")
-    exit()qq
+    raise SystemExit(1)
 
 # Haar Cascade 로딩
 face_cascade = cv2.CascadeClassifier(cascade_path)

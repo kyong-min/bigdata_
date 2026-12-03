@@ -1,59 +1,58 @@
+import re
 import sys
+from pathlib import Path
+
 import cv2
-import numpy as np
 from sklearn.metrics.pairwise import cosine_similarity
 
-def load_face_vector(image_path):
-    img = cv2.imread(image_path)
-    if img is None:
-        return None
-    img = cv2.resize(img, (200, 200))
-    return img.flatten().reshape(1, -1)
+
+ASSET_DIR = Path(__file__).resolve().parent
+
+
+def load_face_vector(image):
+    return cv2.resize(image, (200, 200)).reshape(1, -1)
+
+
+def matches_face(input_path, employee_id):
+    reference = ASSET_DIR / "dataset" / f"{employee_id}.jpg"
+    if not reference.is_file():
+        return False
+    reference_image = cv2.imread(str(reference))
+    if reference_image is None:
+        raise ValueError("Unable to decode the enrolled reference image.")
+
+    input_image = cv2.imread(input_path)
+    if input_image is None:
+        return False
+
+    cascade = cv2.CascadeClassifier(str(ASSET_DIR / "haarcascade_frontalface_default.xml"))
+    if cascade.empty():
+        raise ValueError("Unable to load the face detector.")
+    gray = cv2.cvtColor(input_image, cv2.COLOR_BGR2GRAY)
+    faces = cascade.detectMultiScale(gray, 1.3, 5)
+    if len(faces) != 1:
+        return False
+
+    x, y, width, height = faces[0]
+    input_vector = load_face_vector(input_image[y:y + height, x:x + width])
+    reference_vector = load_face_vector(reference_image)
+    return cosine_similarity(reference_vector, input_vector)[0, 0] > 0.75
+
 
 def main():
-    if len(sys.argv) != 3:
-        print("Usage: python auth_face.py <input_image_path> <employee_id>")
-        sys.exit(1)
+    if len(sys.argv) != 3 or not re.fullmatch(r"[A-Za-z0-9_-]{1,20}", sys.argv[2]):
+        print("Usage: python auth_face.py <input_image_path> <employee_id>", file=sys.stderr)
+        return 2
 
-    input_image_path = r"C:\Users\YONG\git\bigdata_\fracs\captured_face.jpg"
-    employee_id = sys.argv[2]
+    try:
+        matched = bool(matches_face(sys.argv[1], sys.argv[2]))
+    except (ValueError, cv2.error) as error:
+        print(f"Face verification error: {error}", file=sys.stderr)
+        return 2
 
-    cascade_path = r"C:\Users\YONG\git\bigdata_\fracs\haarcascade_frontalface_default.xml"
-    face_cascade = cv2.CascadeClassifier(cascade_path)
+    print(matched)
+    return 0 if matched else 3
 
-    db_image_path = rf"C:\Users\YONG\git\bigdata_\fracs\dataset\{employee_id}.jpg"
-
-    db_vector = load_face_vector(db_image_path)
-    if db_vector is None:
-        print("False")  # DB에 사원 얼굴 없음
-        sys.exit(0)
-
-    input_img = cv2.imread(input_image_path)
-    if input_img is None:
-        print("False")  # 입력 이미지 없음
-        sys.exit(0)
-
-    gray = cv2.cvtColor(input_img, cv2.COLOR_BGR2GRAY)
-    faces = face_cascade.detectMultiScale(gray, 1.3, 5)
-
-    if len(faces) == 0:
-        print("False")  # 얼굴 없음
-        sys.exit(0)
-
-    for (x, y, w, h) in faces:
-        face_img = input_img[y:y + h, x:x + w]
-        face_img = cv2.resize(face_img, (200, 200))
-        input_vector = face_img.flatten().reshape(1, -1)
-
-        similarity = cosine_similarity(db_vector, input_vector)[0][0]
-        print(f"Similarity: {similarity:.4f}")
-
-        if similarity > 0.75:
-            print("True")  # 인증 성공
-        else:
-            print("False")  # 인증 실패
-        sys.exit(0)
 
 if __name__ == "__main__":
-    main()
-
+    sys.exit(main())

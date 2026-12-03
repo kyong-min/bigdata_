@@ -1,1 +1,8 @@
 /bin/
+
+/.venv/
+__pycache__/
+.env
+/fracs/dataset/
+/fracs/captured_face.jpg
+/output/
