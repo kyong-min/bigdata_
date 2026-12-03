@@ -52,6 +52,10 @@ public class ClientMain {
             if (!camera.isOpened()) {
                 throw new IllegalStateException("웹캠을 열 수 없습니다.");
             }
+            // 웹캠 노출·화이트밸런스 안정화를 위해 워밍업 프레임 소비
+            for (int i = 0; i < 5; i++) {
+                camera.read(frame);
+            }
             if (!camera.read(frame) || frame.empty()) {
                 throw new IllegalStateException("웹캠 촬영에 실패했습니다.");
             }

@@ -3,12 +3,8 @@ package launcher;
 import server.AuthServiceImpl;
 import interface_.AuthService;
 
-import java.io.File;
-import java.io.IOException;
-import java.nio.file.Files;
 import java.rmi.Naming;
 import java.rmi.registry.LocateRegistry;
-import java.rmi.registry.Registry;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 

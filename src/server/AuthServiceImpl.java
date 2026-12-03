@@ -18,6 +18,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 public class AuthServiceImpl extends UnicastRemoteObject implements AuthService {
+    private static final long serialVersionUID = 1L;
     private static final Logger LOGGER = Logger.getLogger(AuthServiceImpl.class.getName());
     private static final int MAX_IMAGE_BYTES = 5 * 1024 * 1024;
     private static final int MATCH_TIMEOUT_SECONDS = 15;
@@ -100,6 +101,8 @@ public class AuthServiceImpl extends UnicastRemoteObject implements AuthService 
                     process.destroyForcibly();
                     process.waitFor(2, TimeUnit.SECONDS);
                 }
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
             } finally {
                 Files.deleteIfExists(image);
             }
