@@ -10,7 +10,9 @@ ASSET_DIR = Path(__file__).resolve().parent
 
 
 def load_face_vector(image):
-    return cv2.resize(image, (200, 200)).reshape(1, -1)
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    equalized = cv2.equalizeHist(gray)
+    return cv2.resize(equalized, (200, 200)).reshape(1, -1).astype(float)
 
 
 def matches_face(input_path, employee_id):

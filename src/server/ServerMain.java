@@ -1,9 +1,7 @@
 package server;
 
-import interface_.AuthService;
 import java.rmi.registry.LocateRegistry;
 import java.rmi.registry.Registry;
-import java.rmi.server.UnicastRemoteObject;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -18,13 +16,10 @@ public class ServerMain {
             //     System.setSecurityManager(new SecurityManager());
             // }
             
-            // RMI 서비스 객체 생성
+            // RMI 서비스 객체 생성 및 등록
             AuthServiceImpl authService = new AuthServiceImpl();
-            AuthService stub = authService;
-            
-            // RMI 레지스트리 생성 및 서비스 등록
             Registry registry = LocateRegistry.createRegistry(PORT);
-            registry.rebind("AuthService", stub);
+            registry.rebind("AuthService", authService);
             
             LOGGER.info("Server is ready");
         } catch (Exception e) {

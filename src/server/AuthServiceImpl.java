@@ -35,8 +35,13 @@ public class AuthServiceImpl extends UnicastRemoteObject implements AuthService 
                 || faceImage == null || faceImage.length == 0 || faceImage.length > MAX_IMAGE_BYTES) {
             return false;
         }
-        if (!matchSlots.tryAcquire()) {
-            throw new RemoteException("Face verification is busy. Try again later.");
+        try {
+            if (!matchSlots.tryAcquire(2, TimeUnit.SECONDS)) {
+                throw new RemoteException("Face verification is busy. Try again later.");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RemoteException("Face verification was interrupted.");
         }
 
         try {

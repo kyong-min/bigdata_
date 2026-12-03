@@ -15,6 +15,7 @@ import java.util.concurrent.Executors;
 public class SystemLauncher {
     public static void main(String[] args) {
         ExecutorService executor = Executors.newFixedThreadPool(2);
+        Runtime.getRuntime().addShutdownHook(new Thread(executor::shutdownNow));
 
         try {
             // [1] RMI Registry 시작
@@ -30,7 +31,7 @@ public class SystemLauncher {
             executor.submit(() -> {
                 try {
                     Thread.sleep(1000); // 서버 준비 대기
-                    client.ClientMain.main(null); // 클라이언트 main 호출
+                    client.ClientMain.main(null);
                 } catch (Exception e) {
                     e.printStackTrace();
                 }
