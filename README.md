@@ -21,27 +21,27 @@ Use this repository for local demonstrations with synthetic or consented test da
 
 ```mermaid
 flowchart TD
-    subgraph CLIENT["클라이언트 (Java)"]
-        CM["ClientMain\n웹캠 캡처 · Swing UI"]
-        RC["RmiClient\n파일 기반 클라이언트"]
-        SL["SystemLauncher\n통합 기동"]
+    subgraph CLIENT["Client (Java)"]
+        CM["ClientMain\nWebcam capture · Swing UI"]
+        RC["RmiClient\nFile-based client"]
+        SL["SystemLauncher\nCombined startup"]
     end
 
     subgraph RMI["RMI · localhost:1099"]
         IF["«interface» AuthService\nauthenticateFace(employeeId, imageBytes)"]
     end
 
-    subgraph SERVER["서버 · AuthServiceImpl"]
-        V["① 입력 검증\nID 형식 · 이미지 크기 ≤ 5 MiB"]
-        SEM["② Semaphore\n동시 최대 4건 · 2초 대기"]
+    subgraph SERVER["Server · AuthServiceImpl"]
+        V["① Input validation\nID format · image size ≤ 5 MiB"]
+        SEM["② Semaphore\nmax 4 concurrent · 2s timeout"]
         FIND["③ findEmployee()\nPreparedStatement"]
-        MATCH["④ matchFace()\n임시 파일 → 서브프로세스"]
+        MATCH["④ matchFace()\ntemp file → subprocess"]
         REC["⑤ recordAccess()\nPreparedStatement"]
     end
 
     subgraph PY["Python · auth_face.py"]
-        PIPE["Haar Cascade 얼굴 감지\nGrayscale + HistEq 벡터화\nCosine Similarity > 0.75"]
-        DS[("fracs/dataset/{emp_id}.jpg\n레퍼런스 이미지")]
+        PIPE["Haar Cascade face detection\nGrayscale + HistEq vectorization\nCosine Similarity > 0.75"]
+        DS[("fracs/dataset/{emp_id}.jpg\nreference image")]
     end
 
     subgraph DB["MySQL · employee_access_db"]
@@ -49,30 +49,30 @@ flowchart TD
         AL[("accesslog\nemp_id · result · timestamp")]
     end
 
-    CM -- "byte[] JPEG + 직원 ID" --> IF
-    RC -- "byte[] JPEG + 직원 ID" --> IF
-    SL -. 기동 .-> CM
+    CM -- "byte[] JPEG + employee ID" --> IF
+    RC -- "byte[] JPEG + employee ID" --> IF
+    SL -. starts .-> CM
 
     IF --> V --> SEM --> FIND
     FIND -- "SELECT emp_id" --> EI
     FIND --> MATCH
-    MATCH -- "python auth_face.py 임시파일 emp_id" --> PIPE
-    DS -- "레퍼런스 로드" --> PIPE
-    PIPE -- "exit 0=일치 / exit 3=불일치 / exit 2=오류" --> MATCH
+    MATCH -- "python auth_face.py tmp_file emp_id" --> PIPE
+    DS -- "load reference" --> PIPE
+    PIPE -- "exit 0=match / exit 3=no match / exit 2=error" --> MATCH
     MATCH --> REC
     REC -- "INSERT success / fail" --> AL
-    REC -- "boolean 반환" --> IF
-    IF -- "인증 성공·실패" --> CM
+    REC -- "boolean" --> IF
+    IF -- "auth result" --> CM
 ```
 
-**인증 흐름 요약**
+**Authentication flow**
 
-1. 클라이언트가 웹캠 이미지(JPEG byte[])와 직원 ID를 RMI로 전송
-2. 서버가 입력을 검증하고 세마포어로 동시 처리 수를 제한
-3. `employinfo` 테이블에서 직원 존재 여부 확인
-4. 임시 이미지 파일을 생성하고 Python 서브프로세스 실행
-5. `auth_face.py`가 Haar Cascade로 얼굴 영역을 추출하고, Grayscale + 히스토그램 평탄화 후 코사인 유사도 비교
-6. 결과(성공/실패)를 `accesslog` 테이블에 기록하고 클라이언트에 반환
+1. Client captures a webcam frame (JPEG byte[]) and sends it with the employee ID over RMI
+2. Server validates the input format and size, then acquires a semaphore slot (max 4 concurrent)
+3. `employinfo` table is queried to confirm the employee exists
+4. A temporary image file is written and `auth_face.py` is launched as a subprocess
+5. The script detects the face region via Haar Cascade, vectorises it with Grayscale + histogram equalisation, and compares it to the stored reference using cosine similarity
+6. The result is written to `accesslog` and returned to the client as a boolean
 
 ## Local setup
 
