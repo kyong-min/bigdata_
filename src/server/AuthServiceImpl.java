@@ -2,6 +2,7 @@ package server;
 
 import interface_.AuthService;
 import util.DBUtil;
+import util.LockoutManager;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -12,6 +13,8 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
@@ -23,6 +26,7 @@ public class AuthServiceImpl extends UnicastRemoteObject implements AuthService 
     private static final int MAX_IMAGE_BYTES = 5 * 1024 * 1024;
     private static final int MATCH_TIMEOUT_SECONDS = 15;
     private final Semaphore matchSlots = new Semaphore(4);
+    private final LockoutManager lockouts = new LockoutManager();
     private final String python = System.getenv().getOrDefault("FACE_PYTHON", "python");
     private final Path script = Path.of("fracs", "auth_face.py").toAbsolutePath();
 
@@ -33,7 +37,11 @@ public class AuthServiceImpl extends UnicastRemoteObject implements AuthService 
     @Override
     public boolean authenticateFace(String employeeId, byte[] faceImage) throws RemoteException {
         if (employeeId == null || !employeeId.matches("[A-Za-z0-9_-]{1,20}")
-                || faceImage == null || faceImage.length == 0 || faceImage.length > MAX_IMAGE_BYTES) {
+                || faceImage == null || faceImage.length == 0 || faceImage.length > MAX_IMAGE_BYTES
+                || !isJpeg(faceImage)) {
+            return false;
+        }
+        if (lockouts.isLocked(employeeId)) {
             return false;
         }
         try {
@@ -50,8 +58,12 @@ public class AuthServiceImpl extends UnicastRemoteObject implements AuthService 
             if (registeredId == null) {
                 return false;
             }
-
             boolean matched = matchFace(registeredId, faceImage);
+            if (matched) {
+                lockouts.recordSuccess(employeeId);
+            } else {
+                lockouts.recordFailure(employeeId);
+            }
             recordAccess(registeredId, matched);
             return matched;
         } catch (InterruptedException e) {
@@ -63,6 +75,41 @@ public class AuthServiceImpl extends UnicastRemoteObject implements AuthService 
         } finally {
             matchSlots.release();
         }
+    }
+
+    @Override
+    public List<String> getRecentAccess(String employeeId, int limit) throws RemoteException {
+        if (employeeId == null || !employeeId.matches("[A-Za-z0-9_-]{1,20}")) {
+            throw new RemoteException("Invalid employee ID.");
+        }
+        if (limit <= 0 || limit > 100) {
+            throw new RemoteException("Limit must be between 1 and 100.");
+        }
+        String sql = "SELECT access_time, access_result FROM accesslog "
+                   + "WHERE emp_id = ? ORDER BY access_time DESC LIMIT ?";
+        try (Connection conn = DBUtil.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setQueryTimeout(5);
+            stmt.setString(1, employeeId);
+            stmt.setInt(2, limit);
+            try (ResultSet rs = stmt.executeQuery()) {
+                List<String> records = new ArrayList<>();
+                while (rs.next()) {
+                    records.add(rs.getString("access_time") + "  " + rs.getString("access_result"));
+                }
+                return records;
+            }
+        } catch (SQLException e) {
+            LOGGER.log(Level.SEVERE, "Access log query failed", e);
+            throw new RemoteException("Access log query failed.");
+        }
+    }
+
+    private static boolean isJpeg(byte[] data) {
+        return data.length >= 3
+            && (data[0] & 0xFF) == 0xFF
+            && (data[1] & 0xFF) == 0xD8
+            && (data[2] & 0xFF) == 0xFF;
     }
 
     private String findEmployee(String employeeId) throws SQLException {

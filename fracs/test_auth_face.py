@@ -113,5 +113,88 @@ class TestLoadFaceVector(unittest.TestCase):
         )
 
 
+class TestMatchesFaceEdgeCases(unittest.TestCase):
+    """matches_face() 추가 엣지 케이스"""
+
+    def test_multiple_faces_detected_returns_false(self):
+        """두 개 이상의 얼굴이 감지되면 False 반환 (1개만 허용)"""
+        import numpy as np
+        import cv2
+
+        dummy_ref = np.zeros((200, 200, 3), dtype=np.uint8)
+        dummy_input = np.zeros((200, 200, 3), dtype=np.uint8)
+        fake_faces = [(10, 10, 50, 50), (100, 100, 50, 50)]  # 2 faces
+
+        with patch("auth_face.Path.is_file", return_value=True), \
+             patch("cv2.imread", return_value=dummy_ref), \
+             patch("cv2.CascadeClassifier") as mock_cc:
+            mock_cascade = mock_cc.return_value
+            mock_cascade.empty.return_value = False
+            mock_cascade.detectMultiScale.return_value = fake_faces
+            self.assertFalse(auth_face.matches_face("/img.jpg", "emp01"))
+
+    def test_zero_faces_detected_returns_false(self):
+        """얼굴이 감지되지 않으면 False 반환"""
+        import numpy as np
+
+        dummy = np.zeros((200, 200, 3), dtype=np.uint8)
+
+        with patch("auth_face.Path.is_file", return_value=True), \
+             patch("cv2.imread", return_value=dummy), \
+             patch("cv2.CascadeClassifier") as mock_cc:
+            mock_cascade = mock_cc.return_value
+            mock_cascade.empty.return_value = False
+            mock_cascade.detectMultiScale.return_value = []
+            self.assertFalse(auth_face.matches_face("/img.jpg", "emp01"))
+
+    def test_broken_cascade_raises_value_error(self):
+        """Cascade 로드 실패 시 ValueError 발생"""
+        import numpy as np
+
+        dummy = np.zeros((200, 200, 3), dtype=np.uint8)
+
+        with patch("auth_face.Path.is_file", return_value=True), \
+             patch("cv2.imread", return_value=dummy), \
+             patch("cv2.CascadeClassifier") as mock_cc:
+            mock_cascade = mock_cc.return_value
+            mock_cascade.empty.return_value = True  # broken cascade
+            with self.assertRaises(ValueError):
+                auth_face.matches_face("/img.jpg", "emp01")
+
+    def test_exact_similarity_threshold_boundary(self):
+        """유사도가 정확히 0.75이면 불일치로 처리 (> 0.75 필요)"""
+        import numpy as np
+        from unittest.mock import MagicMock
+
+        dummy_ref = np.zeros((200, 200, 3), dtype=np.uint8)
+        dummy_input = np.zeros((200, 200, 3), dtype=np.uint8)
+        single_face = [(0, 0, 200, 200)]
+
+        with patch("auth_face.Path.is_file", return_value=True), \
+             patch("cv2.imread", return_value=dummy_ref), \
+             patch("cv2.CascadeClassifier") as mock_cc, \
+             patch("auth_face.cosine_similarity", return_value=np.array([[0.75]])):
+            mock_cascade = mock_cc.return_value
+            mock_cascade.empty.return_value = False
+            mock_cascade.detectMultiScale.return_value = single_face
+            self.assertFalse(auth_face.matches_face("/img.jpg", "emp01"))
+
+    def test_above_threshold_returns_true(self):
+        """유사도 0.76 이상이면 일치"""
+        import numpy as np
+
+        dummy = np.zeros((200, 200, 3), dtype=np.uint8)
+        single_face = [(0, 0, 200, 200)]
+
+        with patch("auth_face.Path.is_file", return_value=True), \
+             patch("cv2.imread", return_value=dummy), \
+             patch("cv2.CascadeClassifier") as mock_cc, \
+             patch("auth_face.cosine_similarity", return_value=np.array([[0.90]])):
+            mock_cascade = mock_cc.return_value
+            mock_cascade.empty.return_value = False
+            mock_cascade.detectMultiScale.return_value = single_face
+            self.assertTrue(auth_face.matches_face("/img.jpg", "emp01"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
