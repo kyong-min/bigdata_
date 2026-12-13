@@ -1,15 +1,17 @@
-import re
 import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 import cv2
 
-ASSET_DIR = Path(__file__).resolve().parent
+if __package__:
+    from .face_common import ASSET_DIR, FACE_SIZE, detect_faces, is_valid_employee_id, load_face_detector
+else:
+    from face_common import ASSET_DIR, FACE_SIZE, detect_faces, is_valid_employee_id, load_face_detector
 
 
 def save_reference(path, face):
-    resized = cv2.resize(face, (200, 200))
+    resized = cv2.resize(face, FACE_SIZE)
     encoded, jpeg = cv2.imencode(".jpg", resized)
     if not encoded:
         raise OSError("얼굴 이미지를 인코딩할 수 없습니다.")
@@ -26,10 +28,7 @@ def save_reference(path, face):
 
 
 def enroll(path):
-    cascade = cv2.CascadeClassifier(str(ASSET_DIR / "haarcascade_frontalface_default.xml"))
-    if cascade.empty():
-        raise ValueError("얼굴 감지기를 로드할 수 없습니다.")
-
+    detector = load_face_detector()
     camera = cv2.VideoCapture(0)
     try:
         if not camera.isOpened():
@@ -41,8 +40,7 @@ def enroll(path):
             if not read or frame is None or frame.size == 0:
                 raise OSError("프레임을 읽을 수 없습니다.")
 
-            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            faces = cascade.detectMultiScale(gray, 1.3, 5)
+            faces = detect_faces(detector, frame)
             if len(faces) == 1:
                 x, y, width, height = faces[0]
                 save_reference(path, frame[y:y + height, x:x + width])
@@ -57,7 +55,7 @@ def enroll(path):
 
 
 def main():
-    if len(sys.argv) != 2 or not re.fullmatch(r"[A-Za-z0-9_-]{1,20}", sys.argv[1]):
+    if len(sys.argv) != 2 or not is_valid_employee_id(sys.argv[1]):
         print("Usage: python save_face.py <employee_id>", file=sys.stderr)
         return 1
 

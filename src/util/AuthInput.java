@@ -1,5 +1,7 @@
 package util;
 
+import interface_.AuthService;
+
 import java.util.regex.Pattern;
 
 public final class AuthInput {
@@ -10,5 +12,9 @@ public final class AuthInput {
 
     public static boolean isValidEmployeeId(String employeeId) {
         return employeeId != null && EMPLOYEE_ID.matcher(employeeId).matches();
+    }
+
+    public static boolean isValidImageSize(int bytes) {
+        return bytes > 0 && bytes <= AuthService.MAX_IMAGE_BYTES;
     }
 }

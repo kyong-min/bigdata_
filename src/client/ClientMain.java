@@ -1,12 +1,12 @@
 package client;
 
 import interface_.AuthService;
-import util.AuthInput;
 import org.opencv.core.Core;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfByte;
 import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.videoio.VideoCapture;
+import util.AuthInput;
 
 import javax.swing.JOptionPane;
 import java.awt.EventQueue;
@@ -62,7 +62,7 @@ public class ClientMain {
             return;
         }
 
-        if (image.length == 0 || image.length > AuthService.MAX_IMAGE_BYTES) {
+        if (!AuthInput.isValidImageSize(image.length)) {
             showMessage("촬영 이미지가 비어 있거나 5 MiB를 초과합니다.");
             return;
         }

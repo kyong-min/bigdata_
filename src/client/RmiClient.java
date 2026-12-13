@@ -31,7 +31,7 @@ public class RmiClient {
             try (var input = Files.newInputStream(path)) {
                 image = input.readNBytes(AuthService.MAX_IMAGE_BYTES + 1);
             }
-            if (image.length == 0 || image.length > AuthService.MAX_IMAGE_BYTES) {
+            if (!AuthInput.isValidImageSize(image.length)) {
                 throw new IOException("이미지 크기는 1바이트에서 5 MiB 사이여야 합니다.");
             }
 

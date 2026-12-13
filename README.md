@@ -17,7 +17,7 @@ Use this repository for local demonstrations with synthetic or consented test da
 | `src/util/DBUtil.java` | JDBC connection pool |
 | `src/util/DBTest.java` | Database connectivity and employee lookup check |
 | `fracs/` | Python matcher, Haar cascade, and optional webcam scripts |
-| `DB/employee_access_db.sql` | MySQL schema and sample employee records |
+| `DB/employee_access_db.sql` | MySQL schema bootstrap |
 
 ## System architecture
 
@@ -106,7 +106,7 @@ flowchart TD
    ./.venv/bin/python -m pip install opencv-python numpy
    ```
 
-5. Create `fracs/dataset/` locally and place a cropped test portrait at `fracs/dataset/<employee_id>.jpg`. Use the exact ID stored in `employinfo`. IDs can contain up to 20 ASCII letters, digits, underscores, and hyphens. Reference images and generated captures are excluded from Git. The standalone `fracs/face_test.py` script previews webcam detection and exits when you press `q`.
+5. Run `python fracs/save_face.py <employee_id>` to enroll from a webcam, or place a cropped test portrait at `fracs/dataset/<employee_id>.jpg`. Use the exact ID stored in `employinfo`. IDs can contain up to 20 ASCII letters, digits, underscores, and hyphens. Reference images and generated captures are excluded from Git. The standalone `fracs/face_test.py` script previews webcam detection and exits when you press `q`.
 
 ## Run the demo
 

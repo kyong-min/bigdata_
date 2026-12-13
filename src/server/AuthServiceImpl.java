@@ -4,6 +4,8 @@ import interface_.AuthService;
 import util.AuthInput;
 import util.LockoutManager;
 
+import javax.imageio.ImageIO;
+import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.ObjectInputFilter;
@@ -13,14 +15,12 @@ import java.rmi.RemoteException;
 import java.sql.SQLException;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import javax.imageio.ImageIO;
-import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-public class AuthServiceImpl implements AuthService {
+final class AuthServiceImpl implements AuthService {
     private static final Logger LOGGER = Logger.getLogger(AuthServiceImpl.class.getName());
     private static final int MATCH_TIMEOUT_SECONDS = 15;
     private final AccessRepository repository;
@@ -37,7 +37,7 @@ public class AuthServiceImpl implements AuthService {
     @Override
     public boolean authenticateFace(String employeeId, byte[] faceImage) throws RemoteException {
         if (!AuthInput.isValidEmployeeId(employeeId)
-                || faceImage == null || faceImage.length == 0 || faceImage.length > MAX_IMAGE_BYTES) {
+                || faceImage == null || !AuthInput.isValidImageSize(faceImage.length)) {
             return false;
         }
         try {
