@@ -6,3 +6,4 @@ __pycache__/
 /fracs/dataset/
 /fracs/captured_face.jpg
 /output/
+/lib/*.jar

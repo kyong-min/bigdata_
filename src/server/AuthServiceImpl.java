@@ -1,7 +1,6 @@
 package server;
 
 import interface_.AuthService;
-import util.DBUtil;
 import util.LockoutManager;
 
 import java.io.ByteArrayInputStream;
@@ -10,9 +9,6 @@ import java.io.ObjectInputFilter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.rmi.RemoteException;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -26,11 +22,16 @@ import java.util.logging.Logger;
 public class AuthServiceImpl implements AuthService {
     private static final Logger LOGGER = Logger.getLogger(AuthServiceImpl.class.getName());
     private static final int MATCH_TIMEOUT_SECONDS = 15;
+    private final AccessRepository repository;
     private final Semaphore matchSlots = new Semaphore(4);
     private final Set<String> activeEmployees = ConcurrentHashMap.newKeySet();
     private final LockoutManager lockouts = new LockoutManager();
     private final String python = System.getenv().getOrDefault("FACE_PYTHON", "python");
     private final Path script = Path.of("fracs", "auth_face.py").toAbsolutePath();
+
+    AuthServiceImpl(AccessRepository repository) {
+        this.repository = repository;
+    }
 
     @Override
     public boolean authenticateFace(String employeeId, byte[] faceImage) throws RemoteException {
@@ -51,7 +52,7 @@ public class AuthServiceImpl implements AuthService {
             if (!isBoundedJpeg(faceImage)) {
                 return false;
             }
-            String registeredId = findEmployee(employeeId);
+            String registeredId = repository.findEmployee(employeeId);
             if (registeredId == null) {
                 return false;
             }
@@ -63,12 +64,12 @@ public class AuthServiceImpl implements AuthService {
                     return false;
                 }
                 boolean matched = matchFace(registeredId, faceImage);
-                if (matched) {
-                    recordAccess(registeredId, true);
-                    lockouts.recordSuccess(registeredId);
-                } else {
+                if (!matched) {
                     lockouts.recordFailure(registeredId);
-                    recordAccess(registeredId, false);
+                }
+                repository.recordAccess(registeredId, matched);
+                if (matched) {
+                    lockouts.recordSuccess(registeredId);
                 }
                 return matched;
             } finally {
@@ -114,18 +115,6 @@ public class AuthServiceImpl implements AuthService {
         }
     }
 
-    private String findEmployee(String employeeId) throws SQLException {
-        String sql = "SELECT emp_id FROM employinfo WHERE emp_id = ?";
-        try (Connection conn = DBUtil.getConnection();
-             PreparedStatement statement = conn.prepareStatement(sql)) {
-            statement.setQueryTimeout(5);
-            statement.setString(1, employeeId);
-            try (ResultSet rows = statement.executeQuery()) {
-                return rows.next() ? rows.getString("emp_id") : null;
-            }
-        }
-    }
-
     private boolean matchFace(String employeeId, byte[] faceImage)
             throws IOException, InterruptedException {
         Path image = Files.createTempFile("face-verification-", ".jpg");
@@ -155,19 +144,6 @@ public class AuthServiceImpl implements AuthService {
                 Thread.currentThread().interrupt();
             } finally {
                 Files.deleteIfExists(image);
-            }
-        }
-    }
-
-    private void recordAccess(String employeeId, boolean matched) throws SQLException {
-        String sql = "INSERT INTO accesslog (emp_id, access_result) VALUES (?, ?)";
-        try (Connection conn = DBUtil.getConnection();
-             PreparedStatement statement = conn.prepareStatement(sql)) {
-            statement.setQueryTimeout(5);
-            statement.setString(1, employeeId);
-            statement.setString(2, matched ? "success" : "fail");
-            if (statement.executeUpdate() != 1) {
-                throw new SQLException("Expected one access log row.");
             }
         }
     }

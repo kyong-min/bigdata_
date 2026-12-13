@@ -13,7 +13,9 @@ Use this repository for local demonstrations with synthetic or consented test da
 | `src/server/ServerMain.java` | RMI registry and service startup |
 | `src/server/AuthServiceImpl.java` | Employee lookup, subprocess execution, and access logging |
 | `src/launcher/SystemLauncher.java` | Starts the server and Swing client in one JVM |
-| `src/util/DBTest.java` | Database connection and employee lookup check |
+| `src/server/AccessRepository.java` | Parameterized employee lookup and audit insert |
+| `src/util/DBUtil.java` | JDBC connection pool |
+| `src/util/DBTest.java` | Database connectivity and employee lookup check |
 | `fracs/` | Python matcher, Haar cascade, and optional webcam scripts |
 | `DB/employee_access_db.sql` | MySQL schema and sample employee records |
 
@@ -76,12 +78,13 @@ flowchart TD
 
 ## Local setup
 
-1. Install JDK 21, Eclipse, MySQL 8, Python, and the OpenCV Java bindings. Import the repository as an existing Eclipse project. Replace the machine-specific JAR entries in **Project Properties → Java Build Path** with local copies of MySQL Connector/J 9.3.0 and OpenCV 4.10.0. Configure the Swing client's VM arguments with `-Djava.library.path=<OpenCV native library directory>`. Use matching OpenCV Java and native builds for your OS and architecture.
-2. Import the dump into a disposable database. The dump drops and recreates its tables and includes sample employee data.
+1. Install JDK 21, Eclipse, MySQL 8, Python, and the OpenCV Java bindings. Import the repository as an existing Eclipse project. Put `mysql-connector-j-9.3.0.jar`, `HikariCP-6.3.0.jar`, `slf4j-api-2.0.17.jar`, and `slf4j-jdk14-2.0.17.jar` in the project’s `lib/` directory. In **Project Properties → Java Build Path**, point the OpenCV entry to your local OpenCV 4.10.0 JAR. Set `-Djava.library.path=<OpenCV native library directory>` in the Swing client's VM arguments. Match the OpenCV JAR and native library to your OS and architecture.
+2. Initialize the schema and add a synthetic test employee. The bootstrap creates missing tables and preserves existing rows.
 
    ```sh
    mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS employee_access_db"
    mysql -u root -p employee_access_db < DB/employee_access_db.sql
+   mysql -u root -p employee_access_db -e "INSERT INTO employinfo (emp_id, name) VALUES ('demo01', 'Demo User')"
    ```
 
 3. Give the application account `SELECT` on `employinfo` and `INSERT` on `accesslog`. Configure these environment variables in the Eclipse launch configuration for the server or combined launcher. Use the same DB variables for `util.DBTest`.
@@ -90,7 +93,7 @@ flowchart TD
    | --- | --- |
    | `EMPLOYEE_DB_PASSWORD` | Required local database password |
    | `EMPLOYEE_DB_USER` | Defaults to `project_user` |
-   | `EMPLOYEE_DB_URL` | Defaults to MySQL on `localhost:3306/employee_access_db` with 5-second connect and socket timeouts |
+   | `EMPLOYEE_DB_URL` | Defaults to `jdbc:mysql://localhost:3306/employee_access_db`. JDBC connect and socket timeouts default to 5 seconds. |
    | `FACE_PYTHON` | Path to the Python executable used by the server. Defaults to `python` on `PATH`. |
 
 4. Create a Python environment and install the matcher dependencies. Set `FACE_PYTHON` to the full path of that environment's interpreter.
@@ -112,6 +115,21 @@ flowchart TD
 3. Check `accesslog` after submitting a test image. Successful matches and rejections for registered employees are recorded as `success` and `fail`. The database supplies the timestamp. Unknown IDs return a rejection without an employee log row. Missing or unreadable enrollment images produce a service error without incrementing the employee lockout counter. Infrastructure and audit-write failures appear as errors in the client.
 
 The webcam client encodes JPEGs in memory. The server accepts images up to 5 MiB, runs up to four requests concurrently, and gives each matcher process 15 seconds to finish. Each request uses its own temporary image, which the server deletes after processing. The Python command `python fracs/auth_face.py <image_path> <employee_id>` exits with status `0` for a match, `3` for a rejection, and `2` for a handled invocation or matcher error.
+
+
+## Database operation
+
+The server reuses up to four JDBC connections. Lookup and audit writing each borrow a connection and return it immediately. Face matching runs without a borrowed connection. Waiting for a connection and executing a statement each have a five-second timeout. If the audit insert fails, the client receives a service error. An insert is never retried automatically because a lost response can leave the commit outcome unknown.
+
+On an existing database initialized using the original dump, run `DB/upgrade_accesslog_index.sql` once to replace the employee-only index with `(emp_id, access_time, log_id)`. The bootstrap already creates this index for a new database. Use an authorized reader account for the corresponding history query:
+
+```sql
+SELECT log_id, access_time, access_result
+FROM accesslog
+WHERE emp_id = 'demo01'
+ORDER BY access_time DESC, log_id DESC
+LIMIT 50;
+```
 
 
 ## Security checks

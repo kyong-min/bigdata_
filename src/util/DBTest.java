@@ -1,24 +1,21 @@
 package util;
 
-import java.sql.Connection;
-import java.sql.ResultSet;
-import java.sql.Statement;
+import java.sql.SQLException;
 
 public class DBTest {
     public static void main(String[] args) {
-        try (Connection conn = DBUtil.getConnection();
-             Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery("SELECT * FROM employinfo")) {
-            System.out.println("✅ DB 연결 성공!");
-            while (rs.next()) {
-                String empId = rs.getString("emp_id");
-                String name = rs.getString("name");
-                String dept = rs.getString("department");
-                System.out.println(empId + " | " + name + " | " + dept);
+        try (var database = new DBUtil();
+             var connection = database.getConnection();
+             var statement = connection.prepareStatement("SELECT emp_id FROM employinfo LIMIT 1")) {
+            statement.setQueryTimeout(DBUtil.QUERY_TIMEOUT_SECONDS);
+            try (var rows = statement.executeQuery()) {
+                System.out.println(rows.next()
+                        ? "DB 연결 및 직원 조회 성공"
+                        : "DB 연결 및 직원 조회 성공. 등록된 직원이 없습니다.");
             }
-        } catch (Exception e) {
-            System.out.println("❌ DB 오류: " + e.getMessage());
-            e.printStackTrace();
+        } catch (SQLException | IllegalArgumentException e) {
+            System.err.println("DB 점검 실패: " + e.getMessage());
+            System.exit(1);
         }
     }
 }

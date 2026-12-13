@@ -1,6 +1,7 @@
 package server;
 
 import interface_.AuthService;
+import util.DBUtil;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -25,9 +26,10 @@ public class ServerMain {
 
     public static RunningServer start() throws RemoteException {
         System.setProperty("java.rmi.server.hostname", AuthService.HOST);
-        AuthServiceImpl authService = new AuthServiceImpl();
         Registry registry = LocateRegistry.createRegistry(AuthService.REGISTRY_PORT, null, LOOPBACK_SOCKETS);
-        RunningServer server = new RunningServer(registry, authService);
+        DBUtil database = new DBUtil();
+        AuthServiceImpl authService = new AuthServiceImpl(new AccessRepository(database));
+        RunningServer server = new RunningServer(registry, authService, database);
         try {
             var stub = UnicastRemoteObject.exportObject(
                     authService, 0, null, LOOPBACK_SOCKETS, AuthServiceImpl::filterInput);
@@ -43,16 +45,19 @@ public class ServerMain {
     public static final class RunningServer implements AutoCloseable {
         private final Registry registry;
         private final AuthService service;
+        private final DBUtil database;
 
-        private RunningServer(Registry registry, AuthService service) {
+        private RunningServer(Registry registry, AuthService service, DBUtil database) {
             this.registry = registry;
             this.service = service;
+            this.database = database;
         }
 
         @Override
         public void close() {
             unexport(registry);
             unexport(service);
+            database.close();
         }
 
         private static void unexport(Remote remote) {
@@ -66,7 +71,8 @@ public class ServerMain {
 
     public static void main(String[] args) {
         try {
-            start();
+            RunningServer server = start();
+            Runtime.getRuntime().addShutdownHook(new Thread(server::close, "auth-server-shutdown"));
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, "Server exception", e);
             System.exit(1);
