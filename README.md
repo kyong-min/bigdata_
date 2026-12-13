@@ -32,7 +32,7 @@ flowchart TD
     end
 
     subgraph SERVER["Server · AuthServiceImpl"]
-        V["① Input validation\nID format · image size ≤ 5 MiB"]
+        V["① Input validation\nID format · JPEG ≤ 5 MiB · dimensions ≤ 4096 × 4096"]
         SEM["② Semaphore\nmax 4 concurrent · 2s timeout"]
         FIND["③ findEmployee()\nPreparedStatement"]
         MATCH["④ matchFace()\ntemp file → subprocess"]
@@ -107,8 +107,17 @@ flowchart TD
 
 ## Run the demo
 
-1. Set the working directory to the repository root and run `server.ServerMain` in Eclipse. Wait for `Server is ready`. The clients look up `AuthService` on `localhost:1099`.
+1. Set the working directory to the repository root and run `server.ServerMain` in Eclipse. Wait for `Server is ready`. The clients look up `AuthService` locally on port 1099. The registry and service listen on IPv4 loopback (`127.0.0.1`).
 2. Run `client.ClientMain` and enter the test employee's ID. For a file-based smoke test, run `client.RmiClient` with the employee ID and image path as program arguments. Alternatively, run `launcher.SystemLauncher` to start the server and Swing client together.
 3. Check `accesslog` after submitting a test image. Successful matches and rejections for registered employees are recorded as `success` and `fail`. The database supplies the timestamp. Unknown IDs return a rejection without an employee log row. Infrastructure and audit-write failures appear as errors in the client.
 
 The webcam client encodes JPEGs in memory. The server accepts images up to 5 MiB, runs up to four requests concurrently, and gives each matcher process 15 seconds to finish. Each request uses its own temporary image, which the server deletes after processing. The Python command `python fracs/auth_face.py <image_path> <employee_id>` exits with status `0` for a match, `3` for a rejection, and `2` for a handled invocation or matcher error.
+
+
+## Security checks
+
+The RMI interface exposes face authentication only. Read access history through an authorized MySQL account. Requests for the same registered employee are processed one at a time, using the canonical employee ID returned by MySQL for the five-failure lockout. The service rejects non-JPEG input and JPEGs over 4096 pixels on either axis. The RMI object filter caps image arrays at 5 MiB during unmarshalling.
+
+Run `test.AuthInputValidationTest` as a Java application with TCP port 1099 free and `EMPLOYEE_DB_PASSWORD` unset. It uses synthetic images and a local RMI instance. It does not need MySQL, OpenCV or enrolled faces.
+
+The face matcher accepts still images and provides no liveness detection. Keep RMI on a trusted workstation and use a separate authentication factor for production physical access.
