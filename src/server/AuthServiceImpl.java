@@ -1,6 +1,7 @@
 package server;
 
 import interface_.AuthService;
+import util.AuthInput;
 import util.LockoutManager;
 
 import java.io.ByteArrayInputStream;
@@ -35,7 +36,7 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     public boolean authenticateFace(String employeeId, byte[] faceImage) throws RemoteException {
-        if (employeeId == null || !employeeId.matches("[A-Za-z0-9_-]{1,20}")
+        if (!AuthInput.isValidEmployeeId(employeeId)
                 || faceImage == null || faceImage.length == 0 || faceImage.length > MAX_IMAGE_BYTES) {
             return false;
         }
@@ -107,7 +108,9 @@ public class AuthServiceImpl implements AuthService {
         var reader = ImageIO.getImageReadersByFormatName("JPEG").next();
         try (var stream = new MemoryCacheImageInputStream(new ByteArrayInputStream(data))) {
             reader.setInput(stream, true, true);
-            return reader.getWidth(0) <= 4096 && reader.getHeight(0) <= 4096;
+            int width = reader.getWidth(0);
+            int height = reader.getHeight(0);
+            return width > 0 && height > 0 && width <= MAX_IMAGE_DIMENSION && height <= MAX_IMAGE_DIMENSION;
         } catch (IOException e) {
             return false;
         } finally {

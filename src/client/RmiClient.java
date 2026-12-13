@@ -1,12 +1,12 @@
 package client;
 
 import interface_.AuthService;
+import util.AuthInput;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.rmi.NotBoundException;
-import java.rmi.registry.LocateRegistry;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -18,7 +18,7 @@ public class RmiClient {
     }
 
     private static int run(String[] args) {
-        if (args.length != 2 || !args[0].matches("[A-Za-z0-9_-]{1,20}")) {
+        if (args.length != 2 || !AuthInput.isValidEmployeeId(args[0])) {
             System.err.println("Usage: client.RmiClient <employee_id> <image_path>");
             return 2;
         }
@@ -35,8 +35,7 @@ public class RmiClient {
                 throw new IOException("이미지 크기는 1바이트에서 5 MiB 사이여야 합니다.");
             }
 
-            var registry = LocateRegistry.getRegistry(AuthService.HOST, AuthService.REGISTRY_PORT);
-            var service = (AuthService) registry.lookup(AuthService.BINDING);
+            var service = AuthClientConnection.connect();
             boolean authenticated = service.authenticateFace(args[0], image);
             LOGGER.info(authenticated ? "얼굴 인증 성공" : "얼굴 인증 거절");
             return authenticated ? 0 : 1;

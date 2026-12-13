@@ -3,7 +3,9 @@ package util;
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 
 /** Tracks recent authentication failures and temporary locks in this server process. */
 public class LockoutManager {
@@ -15,37 +17,41 @@ public class LockoutManager {
     private final long windowNanos;
     private final long lockoutNanos;
     private final Map<String, Entry> entries = new HashMap<>();
-    private long lastCleanup = System.nanoTime();
+    private final LongSupplier nanoTime;
+    private long lastCleanup;
 
     public LockoutManager() {
-        this(DEFAULT_MAX_FAILURES, DEFAULT_WINDOW_MS, DEFAULT_LOCKOUT_MS);
+        this(DEFAULT_MAX_FAILURES, DEFAULT_WINDOW_MS, DEFAULT_LOCKOUT_MS, System::nanoTime);
     }
 
-    public LockoutManager(int maxFailures, long windowMs, long lockoutMs) {
+    /** Uses the supplied monotonic nanosecond clock. */
+    public LockoutManager(int maxFailures, long windowMs, long lockoutMs, LongSupplier nanoTime) {
         if (maxFailures < 1 || windowMs < 1 || lockoutMs < 1) {
             throw new IllegalArgumentException("Lockout thresholds and durations must be positive.");
         }
         this.maxFailures = maxFailures;
         windowNanos = TimeUnit.MILLISECONDS.toNanos(windowMs);
         lockoutNanos = TimeUnit.MILLISECONDS.toNanos(lockoutMs);
+        this.nanoTime = Objects.requireNonNull(nanoTime);
+        lastCleanup = nanoTime.getAsLong();
     }
 
     public synchronized boolean isLocked(String id) {
-        return remainingNanos(entries.get(id), System.nanoTime()) > 0;
+        return isLocked(entries.get(id), nanoTime.getAsLong());
     }
 
     public synchronized void recordFailure(String id) {
-        long now = System.nanoTime();
+        long now = nanoTime.getAsLong();
         if (now - lastCleanup >= windowNanos) {
             entries.values().removeIf(entry -> {
                 expireFailures(entry, now);
-                return entry.failures.isEmpty() && remainingNanos(entry, now) == 0;
+                return entry.failures.isEmpty() && !isLocked(entry, now);
             });
             lastCleanup = now;
         }
 
         Entry entry = entries.computeIfAbsent(id, ignored -> new Entry());
-        if (remainingNanos(entry, now) > 0) {
+        if (isLocked(entry, now)) {
             return;
         }
         entry.lockedSince = null;
@@ -61,23 +67,14 @@ public class LockoutManager {
         entries.remove(id);
     }
 
-    /** Returns remaining milliseconds rounded up or zero when the employee is unlocked. */
-    public synchronized long remainingLockoutMs(String id) {
-        long nanos = remainingNanos(entries.get(id), System.nanoTime());
-        return nanos == 0 ? 0 : 1 + TimeUnit.NANOSECONDS.toMillis(nanos - 1);
-    }
-
     private void expireFailures(Entry entry, long now) {
         while (!entry.failures.isEmpty() && now - entry.failures.peekFirst() >= windowNanos) {
             entry.failures.removeFirst();
         }
     }
 
-    private long remainingNanos(Entry entry, long now) {
-        if (entry == null || entry.lockedSince == null) {
-            return 0;
-        }
-        return Math.max(0, lockoutNanos - (now - entry.lockedSince));
+    private boolean isLocked(Entry entry, long now) {
+        return entry != null && entry.lockedSince != null && now - entry.lockedSince < lockoutNanos;
     }
 
     private static class Entry {

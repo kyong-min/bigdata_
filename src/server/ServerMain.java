@@ -1,6 +1,7 @@
 package server;
 
 import interface_.AuthService;
+import interface_.RmiClientSockets;
 import util.DBUtil;
 
 import java.io.IOException;
@@ -26,13 +27,15 @@ public class ServerMain {
 
     public static RunningServer start() throws RemoteException {
         System.setProperty("java.rmi.server.hostname", AuthService.HOST);
-        Registry registry = LocateRegistry.createRegistry(AuthService.REGISTRY_PORT, null, LOOPBACK_SOCKETS);
+        var clientSockets = new RmiClientSockets();
+        Registry registry = LocateRegistry.createRegistry(
+                AuthService.REGISTRY_PORT, clientSockets, LOOPBACK_SOCKETS);
         DBUtil database = new DBUtil();
         AuthServiceImpl authService = new AuthServiceImpl(new AccessRepository(database));
         RunningServer server = new RunningServer(registry, authService, database);
         try {
             var stub = UnicastRemoteObject.exportObject(
-                    authService, 0, null, LOOPBACK_SOCKETS, AuthServiceImpl::filterInput);
+                    authService, 0, clientSockets, LOOPBACK_SOCKETS, AuthServiceImpl::filterInput);
             registry.rebind(AuthService.BINDING, stub);
             LOGGER.info("Server is ready");
             return server;
