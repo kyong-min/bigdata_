@@ -40,7 +40,7 @@ flowchart TD
     end
 
     subgraph PY["Python · auth_face.py"]
-        PIPE["Haar Cascade face detection\nGrayscale + HistEq vectorization\nCosine Similarity > 0.75"]
+        PIPE["Haar Cascade face detection\nGrayscale + mean-centered histogram-equalized pixels\nCosine Similarity > 0.75"]
         DS[("fracs/dataset/{emp_id}.jpg\nreference image")]
     end
 
@@ -98,9 +98,9 @@ flowchart TD
    ```sh
    python -m venv .venv
    # Windows PowerShell
-   .\.venv\Scripts\python.exe -m pip install opencv-python numpy scikit-learn
+   .\.venv\Scripts\python.exe -m pip install opencv-python numpy
    # macOS or Linux
-   ./.venv/bin/python -m pip install opencv-python numpy scikit-learn
+   ./.venv/bin/python -m pip install opencv-python numpy
    ```
 
 5. Create `fracs/dataset/` locally and place a cropped test portrait at `fracs/dataset/<employee_id>.jpg`. Use the exact ID stored in `employinfo`. IDs can contain up to 20 ASCII letters, digits, underscores, and hyphens. Reference images and generated captures are excluded from Git. The standalone `fracs/face_test.py` script previews webcam detection and exits when you press `q`.
@@ -108,16 +108,16 @@ flowchart TD
 ## Run the demo
 
 1. Set the working directory to the repository root and run `server.ServerMain` in Eclipse. Wait for `Server is ready`. The clients look up `AuthService` locally on port 1099. The registry and service listen on IPv4 loopback (`127.0.0.1`).
-2. Run `client.ClientMain` and enter the test employee's ID. For a file-based smoke test, run `client.RmiClient` with the employee ID and image path as program arguments. Alternatively, run `launcher.SystemLauncher` to start the server and Swing client together.
-3. Check `accesslog` after submitting a test image. Successful matches and rejections for registered employees are recorded as `success` and `fail`. The database supplies the timestamp. Unknown IDs return a rejection without an employee log row. Infrastructure and audit-write failures appear as errors in the client.
+2. Run `client.ClientMain` and enter the test employee's ID. For a file-based smoke test, run `client.RmiClient` with the employee ID and image path as program arguments. Alternatively, run `launcher.SystemLauncher` to start both together. Closing the combined client also stops its RMI service. The CLI exits with status `0` for a match, `1` for a rejection, or `2` for invalid input or a service error.
+3. Check `accesslog` after submitting a test image. Successful matches and rejections for registered employees are recorded as `success` and `fail`. The database supplies the timestamp. Unknown IDs return a rejection without an employee log row. Missing or unreadable enrollment images produce a service error without incrementing the employee lockout counter. Infrastructure and audit-write failures appear as errors in the client.
 
 The webcam client encodes JPEGs in memory. The server accepts images up to 5 MiB, runs up to four requests concurrently, and gives each matcher process 15 seconds to finish. Each request uses its own temporary image, which the server deletes after processing. The Python command `python fracs/auth_face.py <image_path> <employee_id>` exits with status `0` for a match, `3` for a rejection, and `2` for a handled invocation or matcher error.
 
 
 ## Security checks
 
-The RMI interface exposes face authentication only. Read access history through an authorized MySQL account. Requests for the same registered employee are processed one at a time, using the canonical employee ID returned by MySQL for the five-failure lockout. The service rejects non-JPEG input and JPEGs over 4096 pixels on either axis. The RMI object filter caps image arrays at 5 MiB during unmarshalling.
+The RMI interface exposes face authentication only. Read access history through an authorized MySQL account. Requests for the same registered employee are processed one at a time, using the canonical employee ID returned by MySQL for the five-failure lockout. Five failures within any ten-minute window lock that ID for five minutes within the running server process. The service rejects non-JPEG input and JPEGs over 4096 pixels on either axis. The RMI object filter caps image arrays at 5 MiB during unmarshalling.
 
 Run `test.AuthInputValidationTest` as a Java application with TCP port 1099 free and `EMPLOYEE_DB_PASSWORD` unset. It uses synthetic images and a local RMI instance. It does not need MySQL, OpenCV or enrolled faces.
 
-The face matcher accepts still images and provides no liveness detection. Keep RMI on a trusted workstation and use a separate authentication factor for production physical access.
+The matcher uses mean-centered cosine similarity to avoid matching uniform images by brightness. The 0.75 decision threshold has not been calibrated on a representative dataset. The face matcher accepts still images and provides no liveness detection. Keep RMI on a trusted workstation and use a separate authentication factor for production physical access.

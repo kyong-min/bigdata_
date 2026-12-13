@@ -22,10 +22,10 @@ public class AuthInputValidationTest {
     private static int failed;
 
     public static void main(String[] args) throws Exception {
-        ServerMain.start();
-        try {
-            AuthService remote = (AuthService) LocateRegistry.getRegistry("127.0.0.1", 1099)
-                    .lookup("AuthService");
+        var server = ServerMain.start();
+        try (server) {
+            AuthService remote = (AuthService) LocateRegistry.getRegistry(AuthService.HOST, AuthService.REGISTRY_PORT)
+                    .lookup(AuthService.BINDING);
             byte[] jpeg = jpeg(32);
             check("01 invalid employee IDs", () -> !remote.authenticateFace(null, jpeg)
                     && !remote.authenticateFace("id space", jpeg)
@@ -37,7 +37,7 @@ public class AuthInputValidationTest {
                     new byte[]{(byte) 0xff, (byte) 0xd8, (byte) 0xff}));
             check("05 JPEG exceeds dimension limit", () -> !remote.authenticateFace("emp01", jpeg(4097)));
             check("06 oversized RMI array refused during unmarshalling", () -> {
-                int limit = 5 * 1024 * 1024;
+                int limit = AuthService.MAX_IMAGE_BYTES;
                 if (remote.authenticateFace("emp01", new byte[limit])) {
                     return false;
                 }
@@ -93,9 +93,17 @@ public class AuthInputValidationTest {
                     return e.getMessage().contains("Face verification or access recording failed.");
                 }
             });
-        } finally {
-            System.out.printf("%d passed / %d failed%n", passed, failed);
-            System.exit(failed == 0 && passed == 10 ? 0 : 1);
+        }
+        check("11 server can stop and restart on the same port", () -> {
+            var restarted = ServerMain.start();
+            try (restarted) {
+                var registry = LocateRegistry.getRegistry(AuthService.HOST, AuthService.REGISTRY_PORT);
+                return registry.lookup(AuthService.BINDING) instanceof AuthService;
+            }
+        });
+        System.out.printf("%d passed / %d failed%n", passed, failed);
+        if (failed != 0) {
+            System.exit(1);
         }
     }
 

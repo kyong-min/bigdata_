@@ -25,22 +25,31 @@ public class ClientMain {
         }
 
         try {
-            AuthService authService = (AuthService) LocateRegistry.getRegistry("localhost", 1099)
-                    .lookup("AuthService");
+            AuthService authService = (AuthService) LocateRegistry.getRegistry(AuthService.HOST, AuthService.REGISTRY_PORT)
+                    .lookup(AuthService.BINDING);
 
             String employeeId = JOptionPane.showInputDialog("사원번호를 입력하세요:");
             if (employeeId == null || employeeId.isBlank()) {
                 return;
             }
 
+            employeeId = employeeId.trim();
+            if (!employeeId.matches("[A-Za-z0-9_-]{1,20}")) {
+                JOptionPane.showMessageDialog(null, "올바른 사원번호를 입력하세요.");
+                return;
+            }
             byte[] image = captureImage();
-            boolean authenticated = authService.authenticateFace(employeeId.trim(), image);
+            if (image.length > AuthService.MAX_IMAGE_BYTES) {
+                JOptionPane.showMessageDialog(null, "촬영 이미지가 5 MiB를 초과합니다.");
+                return;
+            }
+            boolean authenticated = authService.authenticateFace(employeeId, image);
             JOptionPane.showMessageDialog(null, authenticated
                     ? "인증 성공! 출입이 허용되었습니다."
                     : "인증 실패! 출입이 거부되었습니다.");
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, "클라이언트 오류", e);
-            JOptionPane.showMessageDialog(null, "인증을 완료할 수 없습니다: " + e.getMessage());
+            JOptionPane.showMessageDialog(null, "인증을 완료할 수 없습니다. 서버와 웹캠 상태를 확인하세요.");
         }
     }
 

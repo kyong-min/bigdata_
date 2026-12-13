@@ -25,7 +25,6 @@ import java.util.logging.Logger;
 
 public class AuthServiceImpl implements AuthService {
     private static final Logger LOGGER = Logger.getLogger(AuthServiceImpl.class.getName());
-    private static final int MAX_IMAGE_BYTES = 5 * 1024 * 1024;
     private static final int MATCH_TIMEOUT_SECONDS = 15;
     private final Semaphore matchSlots = new Semaphore(4);
     private final Set<String> activeEmployees = ConcurrentHashMap.newKeySet();
@@ -53,8 +52,11 @@ public class AuthServiceImpl implements AuthService {
                 return false;
             }
             String registeredId = findEmployee(employeeId);
-            if (registeredId == null || !activeEmployees.add(registeredId)) {
+            if (registeredId == null) {
                 return false;
+            }
+            if (!activeEmployees.add(registeredId)) {
+                throw new RemoteException("Face verification is already in progress for this employee.");
             }
             try {
                 if (lockouts.isLocked(registeredId)) {
@@ -75,6 +77,8 @@ public class AuthServiceImpl implements AuthService {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new RemoteException("Face verification was interrupted.");
+        } catch (RemoteException e) {
+            throw e;
         } catch (IOException | SQLException e) {
             LOGGER.log(Level.SEVERE, "Face verification or access recording failed", e);
             throw new RemoteException("Face verification or access recording failed.");
@@ -162,7 +166,9 @@ public class AuthServiceImpl implements AuthService {
             statement.setQueryTimeout(5);
             statement.setString(1, employeeId);
             statement.setString(2, matched ? "success" : "fail");
-            statement.executeUpdate();
+            if (statement.executeUpdate() != 1) {
+                throw new SQLException("Expected one access log row.");
+            }
         }
     }
 }

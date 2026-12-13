@@ -5,10 +5,12 @@ auth_face.py 단위 테스트
 import sys
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import auth_face
+import save_face
 
 
 class TestMainArgValidation(unittest.TestCase):
@@ -39,34 +41,14 @@ class TestMainArgValidation(unittest.TestCase):
     def test_empty_employee_id_returns_2(self):
         self.assertEqual(self._run_main(["auth_face.py", "/tmp/img.jpg", ""]), 2)
 
-    def test_valid_id_no_reference_returns_3(self):
-        # 존재하지 않는 직원 → 레퍼런스 이미지 없음 → 불일치(3) 반환
-        self.assertEqual(
-            self._run_main(["auth_face.py", "/tmp/nonexistent.jpg", "nosuchemployee_xyz"]),
-            3,
-        )
-
-    def test_valid_1char_employee_id_no_reference_returns_3(self):
-        self.assertEqual(
-            self._run_main(["auth_face.py", "/tmp/nonexistent.jpg", "X"]),
-            3,
-        )
-
-    def test_valid_20char_employee_id_no_reference_returns_3(self):
-        self.assertEqual(
-            self._run_main(["auth_face.py", "/tmp/nonexistent.jpg", "a" * 20]),
-            3,
-        )
+    def test_missing_enrollment_returns_operational_error(self):
+        with TemporaryDirectory() as directory, patch.object(auth_face, "ASSET_DIR", Path(directory)):
+            for employee_id in ("X", "nosuchemployee_xyz", "a" * 20):
+                with self.subTest(employee_id=employee_id):
+                    self.assertEqual(self._run_main(["auth_face.py", "/tmp/image.jpg", employee_id]), 2)
 
 
 class TestMatchesFace(unittest.TestCase):
-    """matches_face() 함수의 에지 케이스 테스트"""
-
-    def test_missing_reference_returns_false(self):
-        self.assertFalse(auth_face.matches_face("/tmp/any.jpg", "no_such_employee_xyz"))
-
-    def test_nonexistent_input_image_no_reference_returns_false(self):
-        self.assertFalse(auth_face.matches_face("/nonexistent_12345.jpg", "also_no_ref_xyz"))
 
     def test_input_unreadable_with_mocked_reference(self):
         import numpy as np
@@ -75,7 +57,7 @@ class TestMatchesFace(unittest.TestCase):
         # 첫 번째 imread → 레퍼런스 이미지(유효), 두 번째 → 입력 이미지(None)
         side_effects = iter([dummy_ref, None])
 
-        with patch("auth_face.Path.is_file", return_value=True), \
+        with patch("auth_face.Path.stat"), \
              patch("cv2.imread", side_effect=lambda *a, **kw: next(side_effects)):
             self.assertFalse(auth_face.matches_face("/nonexistent.jpg", "mock_emp"))
 
@@ -89,7 +71,7 @@ class TestLoadFaceVector(unittest.TestCase):
 
         dummy_bgr = np.zeros((100, 100, 3), dtype=np.uint8)
         vec = auth_face.load_face_vector(dummy_bgr)
-        self.assertEqual(vec.shape, (1, 200 * 200))
+        self.assertEqual(vec.shape, (200 * 200,))
 
     def test_output_dtype_is_float(self):
         import numpy as np
@@ -98,19 +80,22 @@ class TestLoadFaceVector(unittest.TestCase):
         vec = auth_face.load_face_vector(dummy_bgr)
         self.assertTrue(vec.dtype in (float, "float64"))
 
-    def test_equalization_changes_values(self):
-        """히스토그램 평탄화가 실제로 적용되는지 확인"""
+    def test_uniform_vectors_do_not_match(self):
         import numpy as np
 
-        dark_image = np.full((100, 100, 3), 10, dtype=np.uint8)
-        bright_image = np.full((100, 100, 3), 245, dtype=np.uint8)
-        vec_dark = auth_face.load_face_vector(dark_image)
-        vec_bright = auth_face.load_face_vector(bright_image)
-        # 평탄화 후 값이 달라야 함
-        self.assertFalse(
-            (vec_dark == vec_bright).all(),
-            "서로 다른 밝기의 이미지가 동일한 벡터를 생성하면 안 됩니다.",
-        )
+        dark = auth_face.load_face_vector(np.full((20, 20, 3), 10, dtype=np.uint8))
+        bright = auth_face.load_face_vector(np.full((20, 20, 3), 245, dtype=np.uint8))
+        self.assertEqual(auth_face.cosine_similarity(dark, bright), 0.0)
+
+    def test_centered_similarity_distinguishes_opposite_patterns(self):
+        import numpy as np
+
+        pattern = np.zeros((200, 200, 3), dtype=np.uint8)
+        pattern[:, :100] = 220
+        vector = auth_face.load_face_vector(pattern)
+        inverted = auth_face.load_face_vector(255 - pattern)
+        self.assertAlmostEqual(auth_face.cosine_similarity(vector, vector), 1.0)
+        self.assertAlmostEqual(auth_face.cosine_similarity(vector, inverted), -1.0)
 
 
 class TestMatchesFaceEdgeCases(unittest.TestCase):
@@ -125,7 +110,7 @@ class TestMatchesFaceEdgeCases(unittest.TestCase):
         dummy_input = np.zeros((200, 200, 3), dtype=np.uint8)
         fake_faces = [(10, 10, 50, 50), (100, 100, 50, 50)]  # 2 faces
 
-        with patch("auth_face.Path.is_file", return_value=True), \
+        with patch("auth_face.Path.stat"), \
              patch("cv2.imread", return_value=dummy_ref), \
              patch("cv2.CascadeClassifier") as mock_cc:
             mock_cascade = mock_cc.return_value
@@ -139,7 +124,7 @@ class TestMatchesFaceEdgeCases(unittest.TestCase):
 
         dummy = np.zeros((200, 200, 3), dtype=np.uint8)
 
-        with patch("auth_face.Path.is_file", return_value=True), \
+        with patch("auth_face.Path.stat"), \
              patch("cv2.imread", return_value=dummy), \
              patch("cv2.CascadeClassifier") as mock_cc:
             mock_cascade = mock_cc.return_value
@@ -153,7 +138,7 @@ class TestMatchesFaceEdgeCases(unittest.TestCase):
 
         dummy = np.zeros((200, 200, 3), dtype=np.uint8)
 
-        with patch("auth_face.Path.is_file", return_value=True), \
+        with patch("auth_face.Path.stat"), \
              patch("cv2.imread", return_value=dummy), \
              patch("cv2.CascadeClassifier") as mock_cc:
             mock_cascade = mock_cc.return_value
@@ -164,16 +149,15 @@ class TestMatchesFaceEdgeCases(unittest.TestCase):
     def test_exact_similarity_threshold_boundary(self):
         """유사도가 정확히 0.75이면 불일치로 처리 (> 0.75 필요)"""
         import numpy as np
-        from unittest.mock import MagicMock
 
         dummy_ref = np.zeros((200, 200, 3), dtype=np.uint8)
         dummy_input = np.zeros((200, 200, 3), dtype=np.uint8)
         single_face = [(0, 0, 200, 200)]
 
-        with patch("auth_face.Path.is_file", return_value=True), \
+        with patch("auth_face.Path.stat"), \
              patch("cv2.imread", return_value=dummy_ref), \
              patch("cv2.CascadeClassifier") as mock_cc, \
-             patch("auth_face.cosine_similarity", return_value=np.array([[0.75]])):
+             patch("auth_face.cosine_similarity", return_value=0.75):
             mock_cascade = mock_cc.return_value
             mock_cascade.empty.return_value = False
             mock_cascade.detectMultiScale.return_value = single_face
@@ -186,14 +170,41 @@ class TestMatchesFaceEdgeCases(unittest.TestCase):
         dummy = np.zeros((200, 200, 3), dtype=np.uint8)
         single_face = [(0, 0, 200, 200)]
 
-        with patch("auth_face.Path.is_file", return_value=True), \
+        with patch("auth_face.Path.stat"), \
              patch("cv2.imread", return_value=dummy), \
              patch("cv2.CascadeClassifier") as mock_cc, \
-             patch("auth_face.cosine_similarity", return_value=np.array([[0.90]])):
+             patch("auth_face.cosine_similarity", return_value=0.90):
             mock_cascade = mock_cc.return_value
             mock_cascade.empty.return_value = False
             mock_cascade.detectMultiScale.return_value = single_face
             self.assertTrue(auth_face.matches_face("/img.jpg", "emp01"))
+
+
+class TestEnrollment(unittest.TestCase):
+
+    def test_encoding_failure_preserves_existing_reference(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "emp01.jpg"
+            path.write_bytes(b"old reference")
+            with patch("cv2.resize"), patch("cv2.imencode", return_value=(False, None)):
+                with self.assertRaises(OSError):
+                    save_face.save_reference(path, None)
+            self.assertEqual(path.read_bytes(), b"old reference")
+            self.assertEqual(list(path.parent.iterdir()), [path])
+
+    def test_multiple_faces_do_not_create_reference(self):
+        import numpy as np
+
+        frame = np.zeros((32, 32, 3), dtype=np.uint8)
+        with patch("cv2.CascadeClassifier") as detector, patch("cv2.VideoCapture") as camera, \
+             patch("cv2.imshow"), patch("cv2.waitKey", return_value=ord("q")), \
+             patch("cv2.destroyAllWindows"), patch.object(save_face, "save_reference") as save:
+            detector.return_value.empty.return_value = False
+            detector.return_value.detectMultiScale.return_value = [(0, 0, 8, 8), (8, 8, 8, 8)]
+            camera.return_value.read.return_value = (True, frame)
+            self.assertFalse(save_face.enroll(Path("emp01.jpg")))
+            save.assert_not_called()
+            camera.return_value.release.assert_called_once()
 
 
 if __name__ == "__main__":

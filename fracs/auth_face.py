@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 import cv2
-from sklearn.metrics.pairwise import cosine_similarity
+import numpy as np
 
 
 ASSET_DIR = Path(__file__).resolve().parent
@@ -11,14 +11,27 @@ ASSET_DIR = Path(__file__).resolve().parent
 
 def load_face_vector(image):
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    equalized = cv2.equalizeHist(gray)
-    return cv2.resize(equalized, (200, 200)).reshape(1, -1).astype(float)
+    resized = cv2.resize(gray, (200, 200))
+    vector = cv2.equalizeHist(resized).reshape(-1).astype(float)
+    return vector - vector.mean()
+
+
+def cosine_similarity(reference, candidate):
+    denominator = np.linalg.norm(reference) * np.linalg.norm(candidate)
+    if denominator == 0:
+        return 0.0
+    return float(np.dot(reference, candidate) / denominator)
 
 
 def matches_face(input_path, employee_id):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,20}", employee_id):
+        raise ValueError("Invalid employee ID.")
+
     reference = ASSET_DIR / "dataset" / f"{employee_id}.jpg"
-    if not reference.is_file():
-        return False
+    try:
+        reference.stat()
+    except FileNotFoundError:
+        raise ValueError("No face has been enrolled for this employee.") from None
     reference_image = cv2.imread(str(reference))
     if reference_image is None:
         raise ValueError("Unable to decode the enrolled reference image.")
@@ -38,7 +51,7 @@ def matches_face(input_path, employee_id):
     x, y, width, height = faces[0]
     input_vector = load_face_vector(input_image[y:y + height, x:x + width])
     reference_vector = load_face_vector(reference_image)
-    return cosine_similarity(reference_vector, input_vector)[0, 0] > 0.75
+    return cosine_similarity(reference_vector, input_vector) > 0.75
 
 
 def main():
@@ -48,7 +61,7 @@ def main():
 
     try:
         matched = bool(matches_face(sys.argv[1], sys.argv[2]))
-    except (ValueError, cv2.error) as error:
+    except (OSError, ValueError, cv2.error) as error:
         print(f"Face verification error: {error}", file=sys.stderr)
         return 2
 
