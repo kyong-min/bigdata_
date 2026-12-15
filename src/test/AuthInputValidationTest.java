@@ -18,8 +18,6 @@ import java.rmi.RemoteException;
 import java.rmi.UnmarshalException;
 import java.rmi.registry.LocateRegistry;
 import java.util.Collections;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 import javax.imageio.ImageIO;
 
 public class AuthInputValidationTest {
@@ -90,15 +88,11 @@ public class AuthInputValidationTest {
                 return true;
             });
             check("09 failed attempts lock only the affected employee", () -> {
-                LockoutManager lockouts = new LockoutManager();
-                for (int i = 0; i < LockoutManager.DEFAULT_MAX_FAILURES - 1; i++) {
-                    lockouts.recordFailure("emp01");
-                }
-                if (lockouts.isLocked("emp01")) {
-                    return false;
-                }
-                lockouts.recordFailure("emp01");
-                return lockouts.isLocked("emp01") && !lockouts.isLocked("emp02");
+                var state = LockoutManager.EMPTY;
+                for (int i = 1; i <= 4; i++) state = state.afterAttempt(i, false);
+                return !state.isLocked(5) && state.afterAttempt(5, false).isLocked(5)
+                        && !LockoutManager.EMPTY.isLocked(5)
+                        && state.afterAttempt(5, true).equals(LockoutManager.EMPTY);
             });
             check("10 a valid local request fails closed without a DB", () -> {
                 try {
@@ -118,32 +112,16 @@ public class AuthInputValidationTest {
             }
         });
         check("12 rolling lockout expires at its deadline", () -> {
-            AtomicLong now = new AtomicLong();
-            var manager = new LockoutManager(2, 100, 200, now::get);
-            manager.recordFailure("emp01");
-
-            now.set(TimeUnit.MILLISECONDS.toNanos(100));
-            manager.recordFailure("emp01");
-            if (manager.isLocked("emp01")) {
-                return false;
-            }
-
-            now.set(TimeUnit.MILLISECONDS.toNanos(199));
-            manager.recordFailure("emp01");
-            now.set(TimeUnit.MILLISECONDS.toNanos(398));
-            if (!manager.isLocked("emp01")) {
-                return false;
-            }
-            manager.recordFailure("emp01");
-
-            now.set(TimeUnit.MILLISECONDS.toNanos(399));
-            if (manager.isLocked("emp01")) {
-                return false;
-            }
-            manager.recordFailure("emp01");
-            manager.recordSuccess("emp01");
-            manager.recordFailure("emp01");
-            return !manager.isLocked("emp01");
+            var state = LockoutManager.EMPTY;
+            for (int i = 1; i <= 4; i++) state = state.afterAttempt(i, false);
+            long now = 1 + LockoutManager.WINDOW;
+            state = state.afterAttempt(now, false);
+            if (state.isLocked(now)) return false;
+            state = state.afterAttempt(now, false);
+            long end = now + LockoutManager.DURATION;
+            return state.isLocked(end - 1) && !state.isLocked(end)
+                    && state.afterAttempt(end - 1, true).equals(state)
+                    && state.afterAttempt(end, false).second() == 0;
         });
         System.out.printf("%d passed / %d failed%n", passed, failed);
         if (failed != 0) {

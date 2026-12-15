@@ -2,7 +2,6 @@ package server;
 
 import interface_.AuthService;
 import util.AuthInput;
-import util.LockoutManager;
 
 import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
@@ -29,7 +28,6 @@ final class AuthServiceImpl implements AuthService {
     private final AccessRepository repository;
     private final Semaphore matchSlots = new Semaphore(4);
     private final Set<String> activeEmployees = ConcurrentHashMap.newKeySet();
-    private final LockoutManager lockouts = new LockoutManager();
     private final String python = pythonExecutable();
 
     private static String pythonExecutable() {
@@ -74,7 +72,7 @@ final class AuthServiceImpl implements AuthService {
             if (!validSequence(faceImage)) {
                 return false;
             }
-            String registeredId = repository.findEmployee(employeeId);
+            String registeredId = repository.findUnlockedEmployee(employeeId);
             if (registeredId == null) {
                 return false;
             }
@@ -82,18 +80,8 @@ final class AuthServiceImpl implements AuthService {
                 throw new RemoteException("Face verification is already in progress for this employee.");
             }
             try {
-                if (lockouts.isLocked(registeredId)) {
-                    return false;
-                }
                 boolean matched = matchFace(registeredId, faceImage, attempt.poses());
-                if (!matched) {
-                    lockouts.recordFailure(registeredId);
-                }
-                repository.recordAccess(registeredId, matched);
-                if (matched) {
-                    lockouts.recordSuccess(registeredId);
-                }
-                return matched;
+                return repository.recordAccess(registeredId, matched);
             } finally {
                 activeEmployees.remove(registeredId);
             }

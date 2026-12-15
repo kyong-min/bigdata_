@@ -36,7 +36,7 @@ flowchart TD
     subgraph SERVER["Server · AuthServiceImpl"]
         V["① Input validation\nID format · JPEG ≤ 5 MiB · dimensions ≤ 4096 × 4096"]
         SEM["② Semaphore\nmax 4 concurrent · 2s timeout"]
-        FIND["③ findEmployee()\nPreparedStatement"]
+        FIND["③ findUnlockedEmployee()\nPreparedStatement"]
         MATCH["④ matchFace()\nstdin → subprocess"]
         REC["⑤ recordAccess()\nPreparedStatement"]
     end
@@ -48,6 +48,7 @@ flowchart TD
 
     subgraph DB["MySQL · employee_access_db"]
         EI[("employinfo\nemp_id · name · department")]
+        LK[("auth_lockout\nrecent failures · lock deadline")]
         AL[("accesslog\nemp_id · result · timestamp")]
     end
 
@@ -57,11 +58,13 @@ flowchart TD
 
     IF --> V --> SEM --> FIND
     FIND -- "SELECT emp_id" --> EI
+    FIND --> LK
     FIND --> MATCH
     MATCH -- "python auth_face.py --live emp_id poses" --> PIPE
     DS -- "load reference" --> PIPE
     PIPE -- "exit 0=match / exit 3=no match / exit 2=error" --> MATCH
     MATCH --> REC
+    REC -- "lock and update" --> LK
     REC -- "INSERT success / fail" --> AL
     REC -- "boolean" --> IF
     IF -- "auth result" --> CM
@@ -87,7 +90,7 @@ flowchart TD
    mysql -u root -p employee_access_db -e "INSERT INTO employinfo (emp_id, name) VALUES ('demo01', 'Demo User')"
    ```
 
-3. Give the application account `SELECT` on `employinfo` and `INSERT` on `accesslog`. Configure these environment variables in the Eclipse launch configuration for the server or combined launcher. Use the same DB variables for `util.DBTest`.
+3. Give the application account `SELECT` on `employinfo` and `INSERT` on `accesslog`, plus `SELECT, INSERT, UPDATE` on `auth_lockout`. Configure these environment variables in the Eclipse launch configuration for the server or combined launcher. Use the same DB variables for `util.DBTest`.
 
    | Variable | Value |
    | --- | --- |
@@ -120,6 +123,19 @@ flowchart TD
 The webcam client encodes JPEGs in memory. The server accepts up to 5 MiB total per sequence, runs up to four requests concurrently, and gives each matcher process 15 seconds to finish. The server requires both an exact response line (True or False) and the corresponding exit code. Deploy Java and Python together. The standalone offline diagnostic command `python fracs/auth_face.py <image_path> <employee_id>` exits with status `0` for a match, `3` for a rejection, and `2` for a handled invocation or matcher error.
 
 
+## 기존 DB에 잠금 유지 기능 적용
+
+1. 서버 교체 전에 관리자 계정으로 기존 DB에 `DB/upgrade_auth_lockout.sql`을 실행합니다. 기존 행을 지우지 않고 잠금 테이블만 추가합니다. 기존 `employinfo.emp_id` 문자셋과 정렬 규칙이 새 외래 키 열과 일치해야 합니다.
+2. 실제 서비스 계정과 호스트에 맞춰 아래 권한을 추가한 후 새 서버를 배포합니다. 테이블이나 권한이 없으면 인증은 오류로 중단됩니다.
+
+   ```sql
+   GRANT SELECT, INSERT, UPDATE ON employee_access_db.auth_lockout TO 'project_user'@'localhost';
+   ```
+
+3. 이전 버전의 메모리 상태는 자동 이관되지 않습니다. 최초 전환 시 필요한 경우 기존 인증 요청을 중지하고 10분의 실패 집계 기간이 지난 뒤 전환합니다. 이후에는 DB에 커밋된 상태가 유지됩니다. 모든 서버가 같은 쓰기 DB를 사용해야 합니다.
+
+최근 실패 시각 4개와 잠금 만료 시각은 DB 기준 유닉스 마이크로초로 저장됩니다. 10분 이내 5번째 실패 때 누적을 비우고 5분 동안 잠급니다. 잠긴 동안의 요청은 잠금을 연장하지 않습니다. 성공하면 실패 기록을 초기화합니다. 잠금 상태 갱신과 출입 기록은 한 트랜잭션으로 커밋됩니다. DB 오류로 롤백된 시도는 집계되지 않습니다.
+
 ## Database operation
 
 The server reuses up to four JDBC connections. Lookup and audit writing each borrow a connection and return it immediately. Face matching runs without a borrowed connection. Waiting for a connection and executing a statement each have a five-second timeout. If the audit insert fails, the client receives a service error. An insert is never retried automatically because a lost response can leave the commit outcome unknown.
@@ -137,7 +153,7 @@ LIMIT 50;
 
 ## Security checks
 
-The RMI interface exposes face authentication only. Read access history through an authorized MySQL account. Requests for the same registered employee are processed one at a time, using the canonical employee ID returned by MySQL for the five-failure lockout. Five failures within any ten-minute window lock that ID for five minutes within the running server process. The service rejects non-JPEG input and JPEGs over 4096 pixels on either axis. The RMI object filter caps image arrays at 5 MiB during unmarshalling.
+The RMI interface exposes face authentication only. Read access history through an authorized MySQL account. Requests for the same registered employee are processed one at a time, using the canonical employee ID returned by MySQL for the five-failure lockout. Five failures within any ten-minute window lock that ID for five minutes across server restarts using MySQL time. The service rejects non-JPEG input and JPEGs over 4096 pixels on either axis. The RMI object filter caps image arrays at 5 MiB during unmarshalling.
 
 Run `test.AuthInputValidationTest` as a Java application with TCP port 1099 free and `EMPLOYEE_DB_PASSWORD` unset. It uses synthetic images, a local RMI instance, and a controlled clock to verify lockout expiry. It does not need MySQL, OpenCV or enrolled faces.
 
