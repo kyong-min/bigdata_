@@ -81,6 +81,7 @@ class TestLoadFaceVector(unittest.TestCase):
 
 class EncryptedFixture(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(auth_face.face_store.enrollment_access, "require_admin"))
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.key = Path(temporary.name) / "test.key"

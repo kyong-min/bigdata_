@@ -13,8 +13,10 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 if __package__:
+    from . import enrollment_access
     from .face_common import ASSET_DIR, is_valid_employee_id
 else:
+    import enrollment_access
     from face_common import ASSET_DIR, is_valid_employee_id
 
 MAGIC = b"FRACS01"
@@ -30,6 +32,7 @@ def key_path():
 
 
 def init_key():
+    enrollment_access.require_admin()
     path = key_path()
     if any(DATASET.glob("*.face")):
         raise ValueError("Encrypted enrollments exist. Restore the original key.")
@@ -68,6 +71,7 @@ def context(path):
 
 
 def store(path, jpeg):
+    enrollment_access.require_admin()
     aad = context(path)
     if not jpeg.startswith(b"\xff\xd8\xff") or len(jpeg) > LIMIT:
         raise ValueError("Invalid enrollment image.")
@@ -80,6 +84,7 @@ def store(path, jpeg):
             temp.write(sealed)
             temp.flush()
             os.fsync(temp.fileno())
+        enrollment_access.require_admin()
         os.link(staged, path)
     finally:
         if staged is not None:
@@ -106,6 +111,7 @@ def decode(jpeg):
 
 
 def migrate(directory, remove=False):
+    enrollment_access.require_admin()
     if directory.is_symlink() or not directory.is_dir():
         raise ValueError("Invalid dataset.")
     count = 0
@@ -120,6 +126,7 @@ def migrate(directory, remove=False):
         if remove:
             if not hmac.compare_digest(read_regular(original, LIMIT), jpeg):
                 raise ValueError("Source changed. Original retained.")
+            enrollment_access.require_admin()
             original.unlink()
         count += 1
     return count
@@ -138,6 +145,6 @@ if __name__ == "__main__":
         cipher()
         print("Key ready.")
     except (OSError, ValueError, cv2.error) as exc:
-        print(str(exc) if type(exc) is ValueError else "Storage operation failed: " + type(exc).__name__,
+        print(str(exc) if type(exc) in (ValueError, PermissionError) else "Storage operation failed: " + type(exc).__name__,
               file=sys.stderr)
         sys.exit(1)

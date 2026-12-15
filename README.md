@@ -111,7 +111,7 @@ flowchart TD
 
    Download the [Google Face Landmarker model](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) to `fracs/face_landmarker.task` on the server. This binary is excluded from Git. The matcher verifies its SHA-256 before use. Run `python -m unittest fracs.test_auth_face fracs.test_liveness` with the configured interpreter to check the installation and warm up library caches.
 
-5. Provision the key before enrollment (see below). Restrict dataset writes to enrollment administrators and give the matcher read-only access. Existing files are never overwritten by the enrollment tool. For re-enrollment, verify identity independently, suspend access and have an administrator retire the previous reference first. Use a filesystem supporting hard links.
+5. Configure the enrollment group, then provision the key (see below). Restrict dataset writes to enrollment administrators and give the matcher read-only access. Existing files are never overwritten by the enrollment tool. For re-enrollment, verify identity independently, suspend access and have an administrator retire the previous reference first. Use a filesystem supporting hard links.
    Run `python fracs/save_face.py <employee_id>` to enroll from a webcam, after provisioning the key as described below. Use the exact ID stored in `employinfo`. IDs can contain up to 20 ASCII letters, digits, underscores, and hyphens. Reference images and generated captures are excluded from Git. The standalone `fracs/face_test.py` script previews webcam detection and exits when you press `q`.
 
 ## Run the demo
@@ -164,6 +164,16 @@ The matcher uses mean-centered cosine similarity to avoid matching uniform image
 The server binds a random token to the employee and four random actions (close both eyes, open mouth or smile), alternating with neutral frames. Tokens expire after 35 seconds and are consumed on submission. Each frame must match the enrolled portrait and the requested pose. Missing dependencies or a bad model cause a service error. A rejected sequence counts as one failed match. Deploy client, server and Python together. The old RMI method has been removed.
 
 This is an experimental expression check. There are only 81 possible action sequences. Frames are sampled independently and the camera source is unauthenticated. Edited sequences, replay and real-time synthesis remain possible. Keep the workstation controlled and require a separate factor. Before enabling physical access, measure genuine rejection and attack acceptance with consenting participants, different lighting, glasses, printed photos and screen replays. Test accessibility and provide a supervised alternative. Run pilots away from production locks.
+
+## 얼굴 등록 관리자 권한
+
+관리자가 지정한 개인별 OS 계정만 전용 그룹 `fracs-enrollers`에 추가합니다. 공용 키오스크 계정과 인증 서버 계정에는 등록 권한을 부여하지 않습니다. 사번 입력은 등록 대상 지정에만 사용합니다. 등록 담당자는 신분증과 인사 명부로 본인과 사번을 별도 확인합니다.
+
+- macOS에서는 시스템 설정의 사용자 및 그룹에서 전용 그룹을 생성하고 승인된 계정을 추가합니다. Linux에서는 시스템 그룹 관리 도구로 같은 이름의 그룹을 구성합니다.
+- Windows에서는 로컬 보안 그룹 `fracs-enrollers`를 생성하고 등록 도구의 Python 환경에 `python -m pip install pywin32`를 실행합니다.
+- 그룹 변경 후 해당 사용자의 세션을 종료하고 다시 로그인합니다. 특히 권한 회수 시 기존 프로세스와 로그인 세션을 종료합니다. `python fracs/enrollment_access.py`로 계정의 권한을 확인합니다. 그룹이 없거나 확인할 수 없으면 등록, 키 초기화, JPG 이전과 원본 삭제가 차단됩니다. 기존 사진으로 인증하는 서버는 이 그룹에 가입할 필요가 없습니다.
+- `python fracs/save_face.py <사번>` 실행 후 미리보기에서 사번과 얼굴 한 명을 확인합니다. Enter로 해당 프레임을 저장하고 Q 또는 Esc로 취소합니다.
+- OS 계정 자체가 인증 수단입니다. 그룹 검사만으로 파일을 직접 변경하는 행위를 막을 수는 없습니다. 배포 코드와 상위 폴더는 시스템 관리자만 수정하도록 보호합니다. 등록 담당자만 데이터 쓰기를 허용하고 인증 서버에는 읽기 전용으로 배포합니다. POSIX에서 새 파일은 소유자 전용이므로 분리된 서버에서는 배포 시 서비스 계정 전용 읽기 사본과 별도 키를 준비합니다. 키 내용은 등록 환경과 같아야 합니다. 일반 사용자는 키와 등록 폴더에 접근할 수 없도록 설정합니다.
 
 ## 등록 사진 암호화 및 키 관리
 

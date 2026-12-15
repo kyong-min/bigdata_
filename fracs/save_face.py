@@ -20,27 +20,35 @@ def save_reference(path, face):
 
 
 def enroll(path):
+    face_store.enrollment_access.require_admin()
     detector = load_face_detector()
     camera = cv2.VideoCapture(0)
     try:
         if not camera.isOpened():
             raise OSError("웹캠을 열 수 없습니다.")
 
-        print("얼굴 한 명을 카메라에 맞추세요. 'Q' 키로 종료합니다.")
+        print(f"등록 사번 {path.stem}과 본인을 확인한 뒤 Enter로 저장하거나 Q로 취소하세요.")
         while True:
             read, frame = camera.read()
             if not read or frame is None or frame.size == 0:
                 raise OSError("프레임을 읽을 수 없습니다.")
 
             faces = detect_faces(detector, frame)
-            if len(faces) == 1:
+            preview = frame.copy()
+            ready = len(faces) == 1
+            if ready:
                 x, y, width, height = faces[0]
+                cv2.rectangle(preview, (x, y), (x + width, y + height), (0, 240, 0), 2)
+            hint = "ENTER: save" if ready else "Show exactly one face"
+            cv2.putText(preview, f"{path.stem} | {hint} | Q: cancel", (8, 25),
+                        cv2.FONT_HERSHEY_SIMPLEX, .55, (0, 240, 255), 2)
+            cv2.imshow("Face enrollment", preview)
+            key = cv2.waitKey(30) & 0xFF
+            if key in (ord("q"), ord("Q"), 27):
+                return False
+            if ready and key in (10, 13):
                 save_reference(path, frame[y:y + height, x:x + width])
                 return True
-
-            cv2.imshow("Capture Face — Q: quit", frame)
-            if cv2.waitKey(1) & 0xFF == ord("q"):
-                return False
     finally:
         camera.release()
         cv2.destroyAllWindows()
@@ -53,6 +61,7 @@ def main():
 
     path = ASSET_DIR / "dataset" / f"{sys.argv[1]}.face"
     try:
+        face_store.enrollment_access.require_admin()
         path.parent.mkdir(mode=0o700, exist_ok=True)
         face_store.cipher()
         legacy = path.with_suffix(".jpg")
