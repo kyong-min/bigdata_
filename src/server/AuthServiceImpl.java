@@ -9,7 +9,10 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.ObjectInputFilter;
-import java.nio.file.Files;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeoutException;
 import java.nio.file.Path;
 import java.rmi.RemoteException;
 import java.sql.SQLException;
@@ -120,34 +123,44 @@ final class AuthServiceImpl implements AuthService {
 
     private boolean matchFace(String employeeId, byte[] faceImage)
             throws IOException, InterruptedException {
-        Path image = Files.createTempFile("face-verification-", ".jpg");
-        Process process = null;
+        ProcessBuilder matcher = new ProcessBuilder(python, script.toString(), "-", employeeId)
+                .redirectError(ProcessBuilder.Redirect.DISCARD);
+        matcher.environment().keySet().removeIf(key -> key.startsWith("EMPLOYEE_DB_"));
+        matcher.environment().put("OPENCV_IO_MAX_IMAGE_WIDTH", Integer.toString(MAX_IMAGE_DIMENSION));
+        matcher.environment().put("OPENCV_IO_MAX_IMAGE_HEIGHT", Integer.toString(MAX_IMAGE_DIMENSION));
+        Process process = matcher.start();
         try {
-            Files.write(image, faceImage);
-            ProcessBuilder matcher = new ProcessBuilder(python, script.toString(), image.toString(), employeeId)
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                    .redirectError(ProcessBuilder.Redirect.INHERIT);
-            matcher.environment().remove("EMPLOYEE_DB_PASSWORD");
-            process = matcher.start();
-            if (!process.waitFor(MATCH_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                throw new IOException("Face matcher timed out.");
-            }
-            int status = process.exitValue();
-            if (status == 0 || status == 3) {
-                return status == 0;
-            }
-            throw new IOException("Face matcher failed with exit status " + status);
-        } finally {
-            try {
-                if (process != null && process.isAlive()) {
-                    process.destroyForcibly();
-                    process.waitFor(2, TimeUnit.SECONDS);
+            // Include pipe I/O in the deadline, even if the child never reads stdin.
+            FutureTask<Boolean> exchange = new FutureTask<>(() -> {
+                try (var input = process.getOutputStream()) {
+                    input.write(faceImage);
                 }
-            } catch (InterruptedException ignored) {
-                Thread.currentThread().interrupt();
-            } finally {
-                Files.deleteIfExists(image);
+                try (var output = process.getInputStream()) {
+                    String reply = new String(output.readNBytes(8), StandardCharsets.US_ASCII);
+                    return decodeResult(process.waitFor(), reply);
+                }
+            });
+            Thread.startVirtualThread(exchange);
+            return exchange.get(MATCH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            throw new IOException("Face matcher timed out.", e);
+        } catch (ExecutionException e) {
+            throw new IOException("Face matcher communication failed.", e.getCause());
+        } finally {
+            if (process.isAlive()) {
+                process.destroyForcibly();
+                process.waitFor(2, TimeUnit.SECONDS);
             }
         }
+    }
+
+    static boolean decodeResult(int status, String reply) throws IOException {
+        if (status == 0 && reply.equals("True\n")) {
+            return true;
+        }
+        if (status == 3 && reply.equals("False\n")) {
+            return false;
+        }
+        throw new IOException("Invalid matcher response, exit status " + status);
     }
 }

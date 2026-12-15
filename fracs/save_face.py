@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -21,7 +22,10 @@ def save_reference(path, face):
         with NamedTemporaryFile(dir=path.parent, suffix=".jpg", delete=False) as temp:
             temp_path = Path(temp.name)
             temp.write(jpeg.tobytes())
-        temp_path.replace(path)
+            temp.flush()
+            os.fsync(temp.fileno())
+        # Publish only a complete file and never overwrite a concurrent enrollment.
+        os.link(temp_path, path)
     finally:
         if temp_path is not None:
             temp_path.unlink(missing_ok=True)
@@ -61,7 +65,9 @@ def main():
 
     path = ASSET_DIR / "dataset" / f"{sys.argv[1]}.jpg"
     try:
-        path.parent.mkdir(exist_ok=True)
+        path.parent.mkdir(mode=0o700, exist_ok=True)
+        if path.exists() or path.is_symlink():
+            raise FileExistsError("이미 등록된 사번입니다. 관리자에게 문의하세요.")
         if enroll(path):
             print(f"저장 완료: {path}")
             return 0

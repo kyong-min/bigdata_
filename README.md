@@ -37,7 +37,7 @@ flowchart TD
         V["① Input validation\nID format · JPEG ≤ 5 MiB · dimensions ≤ 4096 × 4096"]
         SEM["② Semaphore\nmax 4 concurrent · 2s timeout"]
         FIND["③ findEmployee()\nPreparedStatement"]
-        MATCH["④ matchFace()\ntemp file → subprocess"]
+        MATCH["④ matchFace()\nstdin → subprocess"]
         REC["⑤ recordAccess()\nPreparedStatement"]
     end
 
@@ -58,7 +58,7 @@ flowchart TD
     IF --> V --> SEM --> FIND
     FIND -- "SELECT emp_id" --> EI
     FIND --> MATCH
-    MATCH -- "python auth_face.py tmp_file emp_id" --> PIPE
+    MATCH -- "python auth_face.py - emp_id" --> PIPE
     DS -- "load reference" --> PIPE
     PIPE -- "exit 0=match / exit 3=no match / exit 2=error" --> MATCH
     MATCH --> REC
@@ -72,7 +72,7 @@ flowchart TD
 1. Client captures a webcam frame (JPEG byte[]) and sends it with the employee ID over RMI
 2. Server validates the input format and size, then acquires a semaphore slot (max 4 concurrent)
 3. `employinfo` table is queried to confirm the employee exists
-4. A temporary image file is written and `auth_face.py` is launched as a subprocess
+4. The server streams the JPEG to `auth_face.py` through stdin
 5. The script detects the face region via Haar Cascade, vectorises it with Grayscale + histogram equalisation, and compares it to the stored reference using cosine similarity
 6. The result is written to `accesslog` and returned to the client as a boolean
 
@@ -106,7 +106,8 @@ flowchart TD
    ./.venv/bin/python -m pip install opencv-python numpy
    ```
 
-5. Run `python fracs/save_face.py <employee_id>` to enroll from a webcam, or place a cropped test portrait at `fracs/dataset/<employee_id>.jpg`. Use the exact ID stored in `employinfo`. IDs can contain up to 20 ASCII letters, digits, underscores, and hyphens. Reference images and generated captures are excluded from Git. The standalone `fracs/face_test.py` script previews webcam detection and exits when you press `q`.
+5. Restrict dataset writes to enrollment administrators and give the matcher read-only access. Existing files are never overwritten by the enrollment tool. For re-enrollment, verify identity independently, suspend access and have an administrator retire the previous reference first. Use a filesystem supporting hard links.
+   Run `python fracs/save_face.py <employee_id>` to enroll from a webcam, or place a cropped test portrait at `fracs/dataset/<employee_id>.jpg`. Use the exact ID stored in `employinfo`. IDs can contain up to 20 ASCII letters, digits, underscores, and hyphens. Reference images and generated captures are excluded from Git. The standalone `fracs/face_test.py` script previews webcam detection and exits when you press `q`.
 
 ## Run the demo
 
@@ -114,7 +115,7 @@ flowchart TD
 2. Run `client.ClientMain` and enter the test employee's ID. For a file-based smoke test, run `client.RmiClient` with the employee ID and image path as program arguments. Alternatively, run `launcher.SystemLauncher` to start both together. Closing the combined client also stops its RMI service. The CLI exits with status `0` for a match, `1` for a rejection, or `2` for invalid input or a service error.
 3. Check `accesslog` after submitting a test image. Successful matches and rejections for registered employees are recorded as `success` and `fail`. The database supplies the timestamp. Unknown IDs return a rejection without an employee log row. Missing or unreadable enrollment images produce a service error without incrementing the employee lockout counter. Infrastructure and audit-write failures appear as errors in the client.
 
-The webcam client encodes JPEGs in memory. The server accepts images up to 5 MiB, runs up to four requests concurrently, and gives each matcher process 15 seconds to finish. Each request uses its own temporary image, which the server deletes after processing. The Python command `python fracs/auth_face.py <image_path> <employee_id>` exits with status `0` for a match, `3` for a rejection, and `2` for a handled invocation or matcher error.
+The webcam client encodes JPEGs in memory. The server accepts images up to 5 MiB, runs up to four requests concurrently, and gives each matcher process 15 seconds to finish. The server requires both an exact response line (True or False) and the corresponding exit code. Deploy Java and Python together. The Python command `python fracs/auth_face.py <image_path> <employee_id>` exits with status `0` for a match, `3` for a rejection, and `2` for a handled invocation or matcher error.
 
 
 ## Database operation

@@ -24,20 +24,29 @@ def cosine_similarity(reference, candidate):
     return float(np.dot(reference, candidate) / denominator)
 
 
+def read_capture(stream):
+    limit = 5 * 1024 * 1024
+    data = stream.read(limit + 1)
+    if len(data) > limit or not data.startswith(b"\xff\xd8\xff"):
+        return None
+    try:
+        return cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
+    except cv2.error:
+        return None
+
+
 def matches_face(input_path, employee_id):
     if not is_valid_employee_id(employee_id):
         raise ValueError("Invalid employee ID.")
 
     reference = ASSET_DIR / "dataset" / f"{employee_id}.jpg"
-    try:
-        reference.stat()
-    except FileNotFoundError:
-        raise ValueError("No face has been enrolled for this employee.") from None
+    if reference.is_symlink() or not reference.is_file():
+        raise ValueError("Invalid or missing enrollment file.")
     reference_image = cv2.imread(str(reference))
     if reference_image is None:
         raise ValueError("Unable to decode the enrolled reference image.")
 
-    input_image = cv2.imread(input_path)
+    input_image = read_capture(sys.stdin.buffer) if input_path == "-" else cv2.imread(input_path)
     if input_image is None:
         return False
 
@@ -62,7 +71,7 @@ def main():
         print(f"Face verification error: {error}", file=sys.stderr)
         return 2
 
-    print(matched)
+    sys.stdout.buffer.write(b"True\n" if matched else b"False\n")
     return 0 if matched else 3
 
 

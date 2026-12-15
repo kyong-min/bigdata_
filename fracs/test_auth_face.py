@@ -1,3 +1,4 @@
+from io import BytesIO
 import sys
 import unittest
 from contextlib import ExitStack
@@ -95,6 +96,14 @@ class TestMatchesFace(unittest.TestCase):
         self.detector.empty.return_value = False
         self.detector.detectMultiScale.return_value = [(0, 0, 200, 200)]
 
+    def test_capture_pipe(self):
+        import cv2
+        ok, jpeg = cv2.imencode(".jpg", self.image)
+        self.assertTrue(ok)
+        self.assertEqual(auth_face.read_capture(BytesIO(jpeg.tobytes())).shape, self.image.shape)
+        for data in (b"", b"invalid", b"\xff\xd8\xff" + bytes(5 * 1024 * 1024)):
+            self.assertIsNone(auth_face.read_capture(BytesIO(data)))
+
     def test_unreadable_input_returns_false(self):
         self.imread.side_effect = [self.image, None]
         self.assertFalse(auth_face.matches_face("/img.jpg", "emp01"))
@@ -122,6 +131,17 @@ class TestMatchesFace(unittest.TestCase):
 
 
 class TestEnrollment(unittest.TestCase):
+
+    def test_duplicate_enrollment_preserves_reference(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "emp01.jpg"
+            face = np.zeros((32, 32, 3), dtype=np.uint8)
+            save_face.save_reference(path, face)
+            original = path.read_bytes()
+            with self.assertRaises(FileExistsError):
+                save_face.save_reference(path, 255 - face)
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(list(path.parent.iterdir()), [path])
 
     def test_encoding_failure_preserves_existing_reference(self):
         with TemporaryDirectory() as directory:
