@@ -7,3 +7,4 @@ __pycache__/
 /fracs/captured_face.jpg
 /output/
 /lib/*.jar
+/fracs/face_landmarker.task

@@ -35,7 +35,7 @@ def read_capture(stream):
         return None
 
 
-def matches_face(input_path, employee_id):
+def reference_vector_for(employee_id):
     if not is_valid_employee_id(employee_id):
         raise ValueError("Invalid employee ID.")
 
@@ -46,6 +46,11 @@ def matches_face(input_path, employee_id):
     if reference_image is None:
         raise ValueError("Unable to decode the enrolled reference image.")
 
+    return load_face_vector(reference_image)
+
+
+def matches_face(input_path, employee_id):
+    reference_vector = reference_vector_for(employee_id)
     input_image = read_capture(sys.stdin.buffer) if input_path == "-" else cv2.imread(input_path)
     if input_image is None:
         return False
@@ -56,17 +61,39 @@ def matches_face(input_path, employee_id):
 
     x, y, width, height = faces[0]
     input_vector = load_face_vector(input_image[y:y + height, x:x + width])
-    reference_vector = load_face_vector(reference_image)
+
     return cosine_similarity(reference_vector, input_vector) > 0.75
 
 
+def live_match(employee_id, poses):
+    if __package__:
+        from . import liveness
+    else:
+        import liveness
+    reference = reference_vector_for(employee_id)
+    detector = load_face_detector()
+
+    def same_face(frame, landmarks):
+        faces = detect_faces(detector, frame)
+        if len(faces) != 1:
+            return False
+        x, y, w, h = faces[0]
+        nose = landmarks[1]
+        if not (x < nose.x * frame.shape[1] < x+w and y < nose.y * frame.shape[0] < y+h):
+            return False
+        return cosine_similarity(reference, load_face_vector(frame[y:y+h, x:x+w])) > .75
+
+    return liveness.verify(sys.stdin.buffer, poses, read_capture, same_face)
+
+
 def main():
-    if len(sys.argv) != 3 or not is_valid_employee_id(sys.argv[2]):
+    live = len(sys.argv) == 4 and sys.argv[1] == "--live"
+    if (not live and len(sys.argv) != 3) or not is_valid_employee_id(sys.argv[2]):
         print("Usage: python auth_face.py <input_image_path> <employee_id>", file=sys.stderr)
         return 2
 
     try:
-        matched = matches_face(sys.argv[1], sys.argv[2])
+        matched = live_match(sys.argv[2], sys.argv[3]) if live else matches_face(sys.argv[1], sys.argv[2])
     except (OSError, ValueError, cv2.error) as error:
         print(f"Face verification error: {error}", file=sys.stderr)
         return 2

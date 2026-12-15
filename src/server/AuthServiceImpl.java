@@ -30,15 +30,33 @@ final class AuthServiceImpl implements AuthService {
     private final Semaphore matchSlots = new Semaphore(4);
     private final Set<String> activeEmployees = ConcurrentHashMap.newKeySet();
     private final LockoutManager lockouts = new LockoutManager();
-    private final String python = System.getenv().getOrDefault("FACE_PYTHON", "python");
+    private final String python = pythonExecutable();
+
+    private static String pythonExecutable() {
+        String configured = System.getenv("FACE_PYTHON");
+        if (configured != null && !configured.isBlank()) return configured;
+        Path local = Path.of(".venv", java.io.File.separatorChar == '\\' ? "Scripts/python.exe" : "bin/python");
+        return java.nio.file.Files.isExecutable(local) ? local.toAbsolutePath().toString() : "python";
+    }
+
     private final Path script = Path.of("fracs", "auth_face.py").toAbsolutePath();
 
     AuthServiceImpl(AccessRepository repository) {
         this.repository = repository;
     }
 
+    private final Challenges challenges = new Challenges(System::nanoTime);
+
     @Override
-    public boolean authenticateFace(String employeeId, byte[] faceImage) throws RemoteException {
+    public String beginChallenge(String employeeId) {
+        return challenges.issue(employeeId);
+    }
+
+    @Override
+    public boolean verifyChallenge(String token, byte[] faceImage) throws RemoteException {
+        var attempt = challenges.take(token);
+        if (attempt == null) return false;
+        String employeeId = attempt.employee();
         if (!AuthInput.isValidEmployeeId(employeeId)
                 || faceImage == null || !AuthInput.isValidImageSize(faceImage.length)) {
             return false;
@@ -53,7 +71,7 @@ final class AuthServiceImpl implements AuthService {
         }
 
         try {
-            if (!isBoundedJpeg(faceImage)) {
+            if (!validSequence(faceImage)) {
                 return false;
             }
             String registeredId = repository.findEmployee(employeeId);
@@ -67,7 +85,7 @@ final class AuthServiceImpl implements AuthService {
                 if (lockouts.isLocked(registeredId)) {
                     return false;
                 }
-                boolean matched = matchFace(registeredId, faceImage);
+                boolean matched = matchFace(registeredId, faceImage, attempt.poses());
                 if (!matched) {
                     lockouts.recordFailure(registeredId);
                 }
@@ -103,6 +121,19 @@ final class AuthServiceImpl implements AuthService {
         return type == byte[].class ? ObjectInputFilter.Status.ALLOWED : ObjectInputFilter.Status.REJECTED;
     }
 
+    private static boolean validSequence(byte[] packet) {
+        var bytes = java.nio.ByteBuffer.wrap(packet);
+        for (int i = 0; i < FRAMES; i++) {
+            if (bytes.remaining() < 4) return false;
+            int size = bytes.getInt();
+            if (size <= 0 || size > bytes.remaining()) return false;
+            byte[] jpeg = new byte[size];
+            bytes.get(jpeg);
+            if (!isBoundedJpeg(jpeg)) return false;
+        }
+        return !bytes.hasRemaining();
+    }
+
     private static boolean isBoundedJpeg(byte[] data) {
         if (data.length < 3 || (data[0] & 0xFF) != 0xFF
                 || (data[1] & 0xFF) != 0xD8 || (data[2] & 0xFF) != 0xFF) {
@@ -121,9 +152,9 @@ final class AuthServiceImpl implements AuthService {
         }
     }
 
-    private boolean matchFace(String employeeId, byte[] faceImage)
+    private boolean matchFace(String employeeId, byte[] faceImage, String poses)
             throws IOException, InterruptedException {
-        ProcessBuilder matcher = new ProcessBuilder(python, script.toString(), "-", employeeId)
+        ProcessBuilder matcher = new ProcessBuilder(python, script.toString(), "--live", employeeId, poses)
                 .redirectError(ProcessBuilder.Redirect.DISCARD);
         matcher.environment().keySet().removeIf(key -> key.startsWith("EMPLOYEE_DB_"));
         matcher.environment().put("OPENCV_IO_MAX_IMAGE_WIDTH", Integer.toString(MAX_IMAGE_DIMENSION));

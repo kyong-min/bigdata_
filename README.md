@@ -1,6 +1,6 @@
 # Employee Face Access Prototype
 
-A Java Swing client captures a webcam image and submits it with an employee ID to a Java RMI service. The server checks the employee in MySQL, runs the Python face matcher on the submitted image, and writes the verification result to MySQL before returning it to the client.
+A Java Swing client requests a one-time expression sequence for an employee ID and submits nine webcam frames to a Java RMI service. The server checks the employee in MySQL, runs the Python face matcher on the submitted image, and writes the verification result to MySQL before returning it to the client.
 
 Use this repository for local demonstrations with synthetic or consented test data. The matcher compares resized pixel values using cosine similarity and has no liveness detection. It is unsuitable as the sole control for physical access.
 
@@ -9,7 +9,7 @@ Use this repository for local demonstrations with synthetic or consented test da
 | Path | Purpose |
 | --- | --- |
 | `src/client/ClientMain.java` | Webcam capture and authentication dialog |
-| `src/client/RmiClient.java` | File-based authentication client |
+| `src/client/RmiClient.java` | Legacy webcam entry point |
 | `src/server/ServerMain.java` | RMI registry and service startup |
 | `src/server/AuthServiceImpl.java` | Employee lookup, subprocess execution, and access logging |
 | `src/launcher/SystemLauncher.java` | Starts the server and Swing client in one JVM |
@@ -25,12 +25,12 @@ Use this repository for local demonstrations with synthetic or consented test da
 flowchart TD
     subgraph CLIENT["Client (Java)"]
         CM["ClientMain\nWebcam capture · Swing UI"]
-        RC["RmiClient\nFile-based client"]
+        RC["RmiClient\nWebcam alias"]
         SL["SystemLauncher\nCombined startup"]
     end
 
     subgraph RMI["RMI · localhost:1099"]
-        IF["«interface» AuthService\nauthenticateFace(employeeId, imageBytes)"]
+        IF["«interface» AuthService\nbeginChallenge / verifyChallenge"]
     end
 
     subgraph SERVER["Server · AuthServiceImpl"]
@@ -42,7 +42,7 @@ flowchart TD
     end
 
     subgraph PY["Python · auth_face.py"]
-        PIPE["Haar Cascade face detection\nGrayscale + mean-centered histogram-equalized pixels\nCosine Similarity > 0.75"]
+        PIPE["MediaPipe expression check + Haar face detection\nGrayscale + mean-centered histogram-equalized pixels\nCosine Similarity > 0.75"]
         DS[("fracs/dataset/{emp_id}.jpg\nreference image")]
     end
 
@@ -51,14 +51,14 @@ flowchart TD
         AL[("accesslog\nemp_id · result · timestamp")]
     end
 
-    CM -- "byte[] JPEG + employee ID" --> IF
-    RC -- "byte[] JPEG + employee ID" --> IF
+    CM -- "challenge + 9 JPEGs" --> IF
+    RC -- "challenge + 9 JPEGs" --> IF
     SL -. starts .-> CM
 
     IF --> V --> SEM --> FIND
     FIND -- "SELECT emp_id" --> EI
     FIND --> MATCH
-    MATCH -- "python auth_face.py - emp_id" --> PIPE
+    MATCH -- "python auth_face.py --live emp_id poses" --> PIPE
     DS -- "load reference" --> PIPE
     PIPE -- "exit 0=match / exit 3=no match / exit 2=error" --> MATCH
     MATCH --> REC
@@ -69,11 +69,11 @@ flowchart TD
 
 **Authentication flow**
 
-1. Client captures a webcam frame (JPEG byte[]) and sends it with the employee ID over RMI
+1. Client obtains a one-time challenge via RMI and captures nine JPEG frames
 2. Server validates the input format and size, then acquires a semaphore slot (max 4 concurrent)
 3. `employinfo` table is queried to confirm the employee exists
-4. The server streams the JPEG to `auth_face.py` through stdin
-5. The script detects the face region via Haar Cascade, vectorises it with Grayscale + histogram equalisation, and compares it to the stored reference using cosine similarity
+4. The server streams the length-prefixed JPEG sequence to `auth_face.py` through stdin
+5. For each frame, the script checks the requested expression with MediaPipe, detects the face region via Haar Cascade, vectorises it with Grayscale + histogram equalisation, and compares it to the stored reference using cosine similarity
 6. The result is written to `accesslog` and returned to the client as a boolean
 
 ## Local setup
@@ -94,17 +94,19 @@ flowchart TD
    | `EMPLOYEE_DB_PASSWORD` | Required local database password |
    | `EMPLOYEE_DB_USER` | Defaults to `project_user` |
    | `EMPLOYEE_DB_URL` | Defaults to `jdbc:mysql://localhost:3306/employee_access_db`. JDBC connect and socket timeouts default to 5 seconds. |
-   | `FACE_PYTHON` | Path to the Python executable used by the server. Defaults to `python` on `PATH`. |
+   | `FACE_PYTHON` | Path to the Python executable used by the server. Defaults to the project `.venv` interpreter, then `python` on `PATH`. |
 
 4. Create a Python environment and install the matcher dependencies. Set `FACE_PYTHON` to the full path of that environment's interpreter.
 
    ```sh
    python -m venv .venv
    # Windows PowerShell
-   .\.venv\Scripts\python.exe -m pip install opencv-python numpy
+   .\.venv\Scripts\python.exe -m pip install mediapipe==1.4.0 opencv-contrib-python numpy
    # macOS or Linux
-   ./.venv/bin/python -m pip install opencv-python numpy
+   ./.venv/bin/python -m pip install mediapipe==1.4.0 opencv-contrib-python numpy
    ```
+
+   Download the [Google Face Landmarker model](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) to `fracs/face_landmarker.task` on the server. This binary is excluded from Git. The matcher verifies its SHA-256 before use. Run `python -m unittest fracs.test_auth_face fracs.test_liveness` with the configured interpreter to check the installation and warm up library caches.
 
 5. Restrict dataset writes to enrollment administrators and give the matcher read-only access. Existing files are never overwritten by the enrollment tool. For re-enrollment, verify identity independently, suspend access and have an administrator retire the previous reference first. Use a filesystem supporting hard links.
    Run `python fracs/save_face.py <employee_id>` to enroll from a webcam, or place a cropped test portrait at `fracs/dataset/<employee_id>.jpg`. Use the exact ID stored in `employinfo`. IDs can contain up to 20 ASCII letters, digits, underscores, and hyphens. Reference images and generated captures are excluded from Git. The standalone `fracs/face_test.py` script previews webcam detection and exits when you press `q`.
@@ -112,10 +114,10 @@ flowchart TD
 ## Run the demo
 
 1. Set the working directory to the repository root and run `server.ServerMain` in Eclipse. Wait for `Server is ready`. The clients look up `AuthService` locally on port 1099. The registry and service listen on IPv4 loopback (`127.0.0.1`). Client sockets allow up to three seconds to connect and 45 seconds of inactivity while reading a response. A client timeout does not cancel an operation already running on the server.
-2. Run `client.ClientMain` and enter the test employee's ID. For a file-based smoke test, run `client.RmiClient` with the employee ID and image path as program arguments. Alternatively, run `launcher.SystemLauncher` to start both together. Closing the combined client also stops its RMI service. The CLI exits with status `0` for a match, `1` for a rejection, or `2` for invalid input or a service error.
-3. Check `accesslog` after submitting a test image. Successful matches and rejections for registered employees are recorded as `success` and `fail`. The database supplies the timestamp. Unknown IDs return a rejection without an employee log row. Missing or unreadable enrollment images produce a service error without incrementing the employee lockout counter. Infrastructure and audit-write failures appear as errors in the client.
+2. Run `client.ClientMain` or start both components with `launcher.SystemLauncher`. Enter the employee ID, face the camera and hold each expression until the beep. Enable sound for the eyes-closed prompt. The legacy file client now rejects file arguments.
+3. Check `accesslog` after completing a challenge. Successful matches and rejections for registered employees are recorded as `success` and `fail`. The database supplies the timestamp. Unknown IDs return a rejection without an employee log row. Missing or unreadable enrollment images produce a service error without incrementing the employee lockout counter. Infrastructure and audit-write failures appear as errors in the client.
 
-The webcam client encodes JPEGs in memory. The server accepts images up to 5 MiB, runs up to four requests concurrently, and gives each matcher process 15 seconds to finish. The server requires both an exact response line (True or False) and the corresponding exit code. Deploy Java and Python together. The Python command `python fracs/auth_face.py <image_path> <employee_id>` exits with status `0` for a match, `3` for a rejection, and `2` for a handled invocation or matcher error.
+The webcam client encodes JPEGs in memory. The server accepts up to 5 MiB total per sequence, runs up to four requests concurrently, and gives each matcher process 15 seconds to finish. The server requires both an exact response line (True or False) and the corresponding exit code. Deploy Java and Python together. The standalone offline diagnostic command `python fracs/auth_face.py <image_path> <employee_id>` exits with status `0` for a match, `3` for a rejection, and `2` for a handled invocation or matcher error.
 
 
 ## Database operation
@@ -139,4 +141,10 @@ The RMI interface exposes face authentication only. Read access history through 
 
 Run `test.AuthInputValidationTest` as a Java application with TCP port 1099 free and `EMPLOYEE_DB_PASSWORD` unset. It uses synthetic images, a local RMI instance, and a controlled clock to verify lockout expiry. It does not need MySQL, OpenCV or enrolled faces.
 
-The matcher uses mean-centered cosine similarity to avoid matching uniform images by brightness. The 0.75 decision threshold has not been calibrated on a representative dataset. The face matcher accepts still images and provides no liveness detection. Keep RMI on a trusted workstation and use a separate authentication factor for production physical access.
+The matcher uses mean-centered cosine similarity to avoid matching uniform images by brightness. The 0.75 decision threshold has not been calibrated on a representative dataset. Expression thresholds are also uncalibrated.
+
+## Active challenge limitations
+
+The server binds a random token to the employee and four random actions (close both eyes, open mouth or smile), alternating with neutral frames. Tokens expire after 35 seconds and are consumed on submission. Each frame must match the enrolled portrait and the requested pose. Missing dependencies or a bad model cause a service error. A rejected sequence counts as one failed match. Deploy client, server and Python together. The old RMI method has been removed.
+
+This is an experimental expression check. There are only 81 possible action sequences. Frames are sampled independently and the camera source is unauthenticated. Edited sequences, replay and real-time synthesis remain possible. Keep the workstation controlled and require a separate factor. Before enabling physical access, measure genuine rejection and attack acceptance with consenting participants, different lighting, glasses, printed photos and screen replays. Test accessibility and provide a supervised alternative. Run pilots away from production locks.

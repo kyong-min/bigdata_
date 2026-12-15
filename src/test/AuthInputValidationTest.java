@@ -26,6 +26,12 @@ public class AuthInputValidationTest {
     private static int passed;
     private static int failed;
 
+    private static byte[] packet(byte[] jpeg) {
+        var data = java.nio.ByteBuffer.allocate((4 + jpeg.length) * AuthService.FRAMES);
+        for (int i = 0; i < AuthService.FRAMES; i++) data.putInt(jpeg.length).put(jpeg);
+        return data.array();
+    }
+
     public static void main(String[] args) throws Exception {
         var server = ServerMain.start();
         try (server) {
@@ -33,28 +39,31 @@ public class AuthInputValidationTest {
                     AuthService.HOST, AuthService.REGISTRY_PORT, new RmiClientSockets())
                     .lookup(AuthService.BINDING);
             byte[] jpeg = jpeg(32);
-            check("01 invalid employee IDs", () -> !remote.authenticateFace(null, jpeg)
-                    && !remote.authenticateFace("id space", jpeg)
-                    && !remote.authenticateFace("a".repeat(21), jpeg));
-            check("02 null and empty images", () -> !remote.authenticateFace("emp01", null)
-                    && !remote.authenticateFace("emp01", new byte[0]));
-            check("03 non-JPEG images", () -> !remote.authenticateFace("emp01", new byte[]{1, 2, 3}));
-            check("04 incomplete JPEG header", () -> !remote.authenticateFace("emp01",
+            check("01 invalid employee IDs", () -> remote.beginChallenge(null) == null
+                    && remote.beginChallenge("id space") == null
+                    && remote.beginChallenge("a".repeat(21)) == null);
+            String used = remote.beginChallenge("emp01");
+            check("single photo and spent token rejected", () ->
+                    !remote.verifyChallenge(used, jpeg) && !remote.verifyChallenge(used, packet(jpeg)));
+            check("02 null and empty images", () -> !remote.verifyChallenge(remote.beginChallenge("emp01"), null)
+                    && !remote.verifyChallenge(remote.beginChallenge("emp01"), new byte[0]));
+            check("03 non-JPEG images", () -> !remote.verifyChallenge(remote.beginChallenge("emp01"), new byte[]{1, 2, 3}));
+            check("04 incomplete JPEG header", () -> !remote.verifyChallenge(remote.beginChallenge("emp01"),
                     new byte[]{(byte) 0xff, (byte) 0xd8, (byte) 0xff}));
-            check("05 JPEG exceeds dimension limit", () -> !remote.authenticateFace("emp01", jpeg(AuthService.MAX_IMAGE_DIMENSION + 1)));
+            check("05 JPEG exceeds dimension limit", () -> !remote.verifyChallenge(remote.beginChallenge("emp01"), packet(jpeg(AuthService.MAX_IMAGE_DIMENSION + 1))));
             check("06 oversized RMI array refused during unmarshalling", () -> {
                 int limit = AuthService.MAX_IMAGE_BYTES;
-                if (remote.authenticateFace("emp01", new byte[limit])) {
+                if (remote.verifyChallenge(remote.beginChallenge("emp01"), new byte[limit])) {
                     return false;
                 }
                 try {
-                    remote.authenticateFace("emp01", new byte[limit + 1]);
+                    remote.verifyChallenge(remote.beginChallenge("emp01"), new byte[limit + 1]);
                     return false;
                 } catch (RemoteException e) {
                     boolean rejected = e instanceof UnmarshalException
                             || e.getCause() instanceof UnmarshalException
                             || (e instanceof MarshalException && e.getCause() instanceof SocketException);
-                    return rejected && !remote.authenticateFace("emp01", null);
+                    return rejected && !remote.verifyChallenge(remote.beginChallenge("emp01"), null);
                 }
             });
             check("07 access history absent from remote API", () ->
@@ -93,7 +102,7 @@ public class AuthInputValidationTest {
             });
             check("10 a valid local request fails closed without a DB", () -> {
                 try {
-                    remote.authenticateFace("emp01", jpeg);
+                    remote.verifyChallenge(remote.beginChallenge("emp01"), packet(jpeg));
                     return false;
                 } catch (RemoteException e) {
                     return e.getMessage().contains("Face verification or access recording failed.");

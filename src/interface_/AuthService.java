@@ -10,12 +10,11 @@ public interface AuthService extends Remote {
     int MAX_IMAGE_BYTES = 5 * 1024 * 1024;
     int MAX_IMAGE_DIMENSION = 4096;
 
-    /**
-     * Verifies the submitted image and records the result of a completed match attempt.
-     * The image must be JPEG and meet the configured byte and dimension limits.
-     * Returns true after a match and a successful audit insert. Returns false for
-     * invalid input, an unknown or locked employee, or a non-match. A busy service
-     * or infrastructure failure raises RemoteException.
-     */
-    boolean authenticateFace(String employeeId, byte[] faceImage) throws RemoteException;
+    int FRAMES = 9;
+
+    /** Returns a one-use token ending with the requested poses, or null if unavailable. */
+    String beginChallenge(String employeeId) throws RemoteException;
+
+    /** Consumes the token. Each JPEG is prefixed with a four-byte big-endian length. */
+    boolean verifyChallenge(String token, byte[] frames) throws RemoteException;
 }

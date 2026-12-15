@@ -8,7 +8,11 @@ import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.videoio.VideoCapture;
 import util.AuthInput;
 
-import javax.swing.JOptionPane;
+import javax.swing.*;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import org.opencv.imgproc.Imgproc;
+import org.opencv.core.Size;
 import java.awt.EventQueue;
 import java.rmi.NotBoundException;
 import java.rmi.RemoteException;
@@ -48,10 +52,20 @@ public class ClientMain {
             return;
         }
 
+        showMessage("정면을 보고 안내에 따라 표정을 유지하세요. 안내가 바뀔 때마다 자동 촬영합니다.");
+        String token;
         byte[] image;
         try {
             System.loadLibrary(Core.NATIVE_LIBRARY_NAME);
-            image = captureImage();
+            token = authService.beginChallenge(employeeId);
+            if (token == null || !token.matches("[a-f0-9-]{36}:N([EMS]N){4}")) {
+                showMessage("인증을 시작할 수 없습니다. 잠시 후 다시 시도하세요.");
+                return;
+            }
+            image = captureSequence(token.substring(37));
+        } catch (RemoteException e) {
+            showMessage("인증 서버에 연결할 수 없습니다.");
+            return;
         } catch (UnsatisfiedLinkError e) {
             LOGGER.log(Level.SEVERE, "OpenCV 로드 실패", e);
             showMessage("OpenCV 네이티브 라이브러리를 로드할 수 없습니다.");
@@ -67,7 +81,7 @@ public class ClientMain {
             return;
         }
         try {
-            boolean authenticated = authService.authenticateFace(employeeId, image);
+            boolean authenticated = authService.verifyChallenge(token, image);
             showMessage(authenticated ? "인증 성공! 출입이 허용되었습니다." : "인증 실패! 출입이 거부되었습니다.");
         } catch (RemoteException e) {
             LOGGER.log(Level.WARNING, "인증 서버가 요청을 완료하지 못했습니다.", e);
@@ -88,32 +102,56 @@ public class ClientMain {
         return task.get();
     }
 
-    private static byte[] captureImage() {
+    private static byte[] captureSequence(String poses) throws Exception {
         VideoCapture camera = new VideoCapture(0);
         Mat frame = new Mat();
+        Mat scaled = new Mat();
         MatOfByte image = new MatOfByte();
+        JDialog dialog = onEventThread(() -> new JDialog());
+        JLabel label = onEventThread(() -> new JLabel("", JLabel.CENTER));
+        var packet = new ByteArrayOutputStream();
+        var output = new DataOutputStream(packet);
         try {
-            if (!camera.isOpened()) {
-                throw new IllegalStateException("웹캠을 열 수 없습니다.");
+            if (!camera.isOpened()) throw new IllegalStateException("웹캠 연결 실패");
+            onEventThread(() -> {
+                dialog.add(label);
+                label.setFont(label.getFont().deriveFont(22f));
+                dialog.setSize(560, 160);
+                dialog.setLocationRelativeTo(null);
+                dialog.setVisible(true);
+                return null;
+            });
+            for (int i = 0; i < poses.length(); i++) {
+                String instruction = switch (poses.charAt(i)) {
+                    case 'E' -> "두 눈을 감고 소리가 나면 뜨세요";
+                    case 'M' -> "눈을 뜨고 입을 크게 벌리세요";
+                    case 'S' -> "눈을 뜨고 입을 다문 채 활짝 웃으세요";
+                    default -> "눈을 뜨고 입을 다문 무표정";
+                };
+                String prompt = (i + 1) + " / " + poses.length() + "   " + instruction;
+                onEventThread(() -> { label.setText(prompt); return null; });
+                long start = System.nanoTime();
+                do {
+                    if (!onEventThread(dialog::isShowing)) throw new IllegalStateException("촬영 취소");
+                    if (!camera.read(frame) || frame.empty()) throw new IllegalStateException("촬영 실패");
+                } while (System.nanoTime() - start < 1_700_000_000L);
+                double scale = Math.min(1.0, 720.0 / Math.max(frame.cols(), frame.rows()));
+                Imgproc.resize(frame, scaled, new Size(), scale, scale, Imgproc.INTER_AREA);
+                if (!Imgcodecs.imencode(".jpg", scaled, image)) throw new IllegalStateException("JPEG 변환 실패");
+                byte[] jpeg = image.toArray();
+                if (packet.size() + 4 + jpeg.length > AuthService.MAX_IMAGE_BYTES)
+                    throw new IllegalStateException("촬영 용량 초과");
+                output.writeInt(jpeg.length);
+                output.write(jpeg);
+                java.awt.Toolkit.getDefaultToolkit().beep();
             }
-            // 웹캠 노출·화이트밸런스 안정화를 위해 워밍업 프레임 소비
-            for (int i = 0; i < 5; i++) {
-                camera.read(frame);
-            }
-            if (!camera.read(frame) || frame.empty()) {
-                throw new IllegalStateException("웹캠 촬영에 실패했습니다.");
-            }
-            if (frame.cols() > AuthService.MAX_IMAGE_DIMENSION || frame.rows() > AuthService.MAX_IMAGE_DIMENSION) {
-                throw new IllegalStateException("촬영 이미지 해상도 제한을 초과했습니다.");
-            }
-            if (!Imgcodecs.imencode(".jpg", frame, image)) {
-                throw new IllegalStateException("촬영 이미지 변환에 실패했습니다.");
-            }
-            return image.toArray();
+            return packet.toByteArray();
         } finally {
             image.release();
+            scaled.release();
             frame.release();
             camera.release();
+            EventQueue.invokeLater(dialog::dispose);
         }
     }
 }
