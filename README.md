@@ -148,3 +148,13 @@ The matcher uses mean-centered cosine similarity to avoid matching uniform image
 The server binds a random token to the employee and four random actions (close both eyes, open mouth or smile), alternating with neutral frames. Tokens expire after 35 seconds and are consumed on submission. Each frame must match the enrolled portrait and the requested pose. Missing dependencies or a bad model cause a service error. A rejected sequence counts as one failed match. Deploy client, server and Python together. The old RMI method has been removed.
 
 This is an experimental expression check. There are only 81 possible action sequences. Frames are sampled independently and the camera source is unauthenticated. Edited sequences, replay and real-time synthesis remain possible. Keep the workstation controlled and require a separate factor. Before enabling physical access, measure genuine rejection and attack acceptance with consenting participants, different lighting, glasses, printed photos and screen replays. Test accessibility and provide a supervised alternative. Run pilots away from production locks.
+
+## 사원 얼굴 비교 정확도 검증
+
+승인된 로컬 검증 자료에 임시 코드를 부여하고 실제 촬영자의 신원을 별도로 확인합니다. 한 사람당 하나의 코드만 사용합니다. Git에서 제외된 별도 폴더 또는 접근이 제한된 외부 저장소를 사용합니다. 등록 때와 다른 시간에 촬영한 자료를 사용하고 등록 사진의 복사본, 변형본, 같은 영상의 인접 프레임을 독립 시도로 세지 않습니다.
+
+- `ROOT/enrolled/A01.jpg`에 등록용 얼굴 영역 사진을 둡니다. 최소 두 명이 필요합니다.
+- 단일 비교는 `ROOT/probes/A01/001.jpg`처럼 원본 웹캠 프레임을 넣고 `python fracs/evaluate_faces.py ROOT`를 실행합니다.
+- 9장 검증은 별도 ROOT에서 `ROOT/probes/A01/001_NENMNSNEN/1.jpg`부터 `9.jpg`까지 실제 요청 순서대로 넣고 `python fracs/evaluate_faces.py ROOT --live`를 실행합니다. 폴더명 끝에 사전에 지정한 동작 순서를 적습니다. N은 무표정, E는 양눈 감기, M은 입 벌리기, S는 미소입니다. 클라이언트와 같이 긴 변 720픽셀 이하, 합계 5 MiB 이내로 준비합니다. 운영 앱은 사진을 보관하지 않습니다.
+- FRR은 본인 시도 중 거부된 비율, FAR은 각 시도를 다른 모든 등록자와 대조한 결과 중 통과한 비율입니다. 0~1 사이 값으로 표시합니다. 얼굴 검출이나 동작 검사 단계에서 실패한 시도도 분모에 포함하며 failed_before_comparison에 별도로 집계합니다. 온라인 토큰 만료, 통신 장애, 위조 공격 성공률은 측정하지 않습니다.
+- 촬영 횟수를 사원별로 균형 있게 맞추고 조명, 안경, 촬영 거리별로 반복합니다. 같은 사람의 비교 결과는 서로 연관되므로 오수락 0건만으로 안전을 판단하지 않습니다. 기준값을 조정할 때는 최종 평가 자료를 분리합니다.

@@ -10,6 +10,9 @@ else:
     from face_common import ASSET_DIR, FACE_SIZE, detect_faces, is_valid_employee_id, load_face_detector
 
 
+MATCH_THRESHOLD = 0.75
+
+
 def load_face_vector(image):
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     resized = cv2.resize(gray, FACE_SIZE)
@@ -55,14 +58,20 @@ def matches_face(input_path, employee_id):
     if input_image is None:
         return False
 
-    faces = detect_faces(load_face_detector(), input_image)
+    vector = candidate_vector(load_face_detector(), input_image)
+    return vector is not None and cosine_similarity(reference_vector, vector) > MATCH_THRESHOLD
+
+
+def candidate_vector(detector, frame, landmarks=None):
+    faces = detect_faces(detector, frame)
     if len(faces) != 1:
-        return False
-
-    x, y, width, height = faces[0]
-    input_vector = load_face_vector(input_image[y:y + height, x:x + width])
-
-    return cosine_similarity(reference_vector, input_vector) > 0.75
+        return None
+    x, y, w, h = faces[0]
+    if landmarks is not None:
+        nose = landmarks[1]
+        if not (x < nose.x * frame.shape[1] < x+w and y < nose.y * frame.shape[0] < y+h):
+            return None
+    return load_face_vector(frame[y:y+h, x:x+w])
 
 
 def live_match(employee_id, poses):
@@ -74,14 +83,8 @@ def live_match(employee_id, poses):
     detector = load_face_detector()
 
     def same_face(frame, landmarks):
-        faces = detect_faces(detector, frame)
-        if len(faces) != 1:
-            return False
-        x, y, w, h = faces[0]
-        nose = landmarks[1]
-        if not (x < nose.x * frame.shape[1] < x+w and y < nose.y * frame.shape[0] < y+h):
-            return False
-        return cosine_similarity(reference, load_face_vector(frame[y:y+h, x:x+w])) > .75
+        vector = candidate_vector(detector, frame, landmarks)
+        return vector is not None and cosine_similarity(reference, vector) > MATCH_THRESHOLD
 
     return liveness.verify(sys.stdin.buffer, poses, read_capture, same_face)
 
