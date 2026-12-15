@@ -1,13 +1,12 @@
-import os
 import sys
-from pathlib import Path
-from tempfile import NamedTemporaryFile
 
 import cv2
 
 if __package__:
+    from . import face_store
     from .face_common import ASSET_DIR, FACE_SIZE, detect_faces, is_valid_employee_id, load_face_detector
 else:
+    import face_store
     from face_common import ASSET_DIR, FACE_SIZE, detect_faces, is_valid_employee_id, load_face_detector
 
 
@@ -17,18 +16,7 @@ def save_reference(path, face):
     if not encoded:
         raise OSError("얼굴 이미지를 인코딩할 수 없습니다.")
 
-    temp_path = None
-    try:
-        with NamedTemporaryFile(dir=path.parent, suffix=".jpg", delete=False) as temp:
-            temp_path = Path(temp.name)
-            temp.write(jpeg.tobytes())
-            temp.flush()
-            os.fsync(temp.fileno())
-        # Publish only a complete file and never overwrite a concurrent enrollment.
-        os.link(temp_path, path)
-    finally:
-        if temp_path is not None:
-            temp_path.unlink(missing_ok=True)
+    face_store.store(path, jpeg.tobytes())
 
 
 def enroll(path):
@@ -63,13 +51,17 @@ def main():
         print("Usage: python save_face.py <employee_id>", file=sys.stderr)
         return 1
 
-    path = ASSET_DIR / "dataset" / f"{sys.argv[1]}.jpg"
+    path = ASSET_DIR / "dataset" / f"{sys.argv[1]}.face"
     try:
         path.parent.mkdir(mode=0o700, exist_ok=True)
+        face_store.cipher()
+        legacy = path.with_suffix(".jpg")
+        if legacy.exists() or legacy.is_symlink():
+            raise ValueError("기존 JPG를 먼저 암호화하세요.")
         if path.exists() or path.is_symlink():
             raise FileExistsError("이미 등록된 사번입니다. 관리자에게 문의하세요.")
         if enroll(path):
-            print(f"저장 완료: {path}")
+            print("암호화 저장 완료")
             return 0
     except (OSError, ValueError, cv2.error) as error:
         print(f"얼굴 등록 오류: {error}", file=sys.stderr)

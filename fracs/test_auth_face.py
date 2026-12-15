@@ -1,3 +1,4 @@
+import os
 from io import BytesIO
 import sys
 import unittest
@@ -78,18 +79,30 @@ class TestLoadFaceVector(unittest.TestCase):
         self.assertAlmostEqual(auth_face.cosine_similarity(vector, inverted), -1.0)
 
 
-class TestMatchesFace(unittest.TestCase):
+class EncryptedFixture(unittest.TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.key = Path(temporary.name) / "test.key"
+        self.enterContext(patch.dict(os.environ, FACE_KEY_FILE=str(self.key)))
+        self.enterContext(patch.object(auth_face.face_store, "DATASET", Path(temporary.name)))
+        auth_face.face_store.init_key()
+
+
+class TestMatchesFace(EncryptedFixture):
 
     def setUp(self):
+        super().setUp()
         fixtures = ExitStack()
         self.addCleanup(fixtures.close)
         assets = Path(fixtures.enter_context(TemporaryDirectory()))
         fixtures.enter_context(patch.object(auth_face, "ASSET_DIR", assets))
         dataset = assets / "dataset"
         dataset.mkdir()
-        (dataset / "emp01.jpg").touch()
+
 
         self.image = np.zeros((200, 200, 3), dtype=np.uint8)
+        save_face.save_reference(dataset / "emp01.face", self.image)
         self.imread = fixtures.enter_context(patch("cv2.imread", return_value=self.image))
         cascade = fixtures.enter_context(patch("cv2.CascadeClassifier"))
         self.detector = cascade.return_value
@@ -105,7 +118,7 @@ class TestMatchesFace(unittest.TestCase):
             self.assertIsNone(auth_face.read_capture(BytesIO(data)))
 
     def test_unreadable_input_returns_false(self):
-        self.imread.side_effect = [self.image, None]
+        self.imread.return_value = None
         self.assertFalse(auth_face.matches_face("/img.jpg", "emp01"))
 
     def test_multiple_faces_detected_returns_false(self):
@@ -130,11 +143,56 @@ class TestMatchesFace(unittest.TestCase):
             self.assertTrue(auth_face.matches_face("/img.jpg", "emp01"))
 
 
-class TestEnrollment(unittest.TestCase):
+class TestEnrollment(EncryptedFixture):
+
+    def test_encrypted_roundtrip_and_tampering(self):
+        store = auth_face.face_store
+        path = self.key.parent / "emp01.face"
+        save_face.save_reference(path, np.zeros((40, 40, 3), np.uint8))
+        blob = path.read_bytes()
+        self.assertTrue(blob.startswith(store.MAGIC))
+        self.assertEqual(store.decode(store.decrypt(path)).shape, (200, 200, 3))
+        other = path.with_name("emp02.face")
+        other.write_bytes(blob)
+        with self.assertRaises(ValueError):
+            store.decrypt(other)
+        path.write_bytes(blob[:-1] + bytes([blob[-1] ^ 1]))
+        with self.assertRaises(ValueError):
+            store.decrypt(path)
+        self.assertEqual(set(path.parent.iterdir()), {path, other, self.key})
+
+    def test_migration_and_wrong_key(self):
+        store = auth_face.face_store
+        directory = self.key.parent / "dataset"
+        directory.mkdir()
+        jpg = directory / "emp01.jpg"
+        save_face.cv2.imwrite(str(jpg), np.zeros((40, 40, 3), np.uint8))
+        original = jpg.read_bytes()
+        with patch.object(auth_face, "ASSET_DIR", directory.parent):
+            with self.assertRaises(ValueError):
+                auth_face.reference_vector_for("emp01")
+        self.assertEqual(store.migrate(directory), 1)
+        self.assertTrue(jpg.exists())
+        key = self.key.read_bytes()
+        self.key.write_bytes(os.urandom(32))
+        with self.assertRaises(ValueError):
+            store.migrate(directory, remove=True)
+        self.assertEqual(jpg.read_bytes(), original)
+        self.key.write_bytes(key)
+        self.assertEqual(store.migrate(directory, remove=True), 1)
+        self.assertFalse(jpg.exists())
+        self.assertEqual(store.decrypt(jpg.with_suffix(".face")), original)
+
+    def test_no_key_no_file(self):
+        self.key.unlink()
+        path = self.key.parent / "emp01.face"
+        with self.assertRaises(ValueError):
+            save_face.save_reference(path, np.zeros((40, 40, 3), np.uint8))
+        self.assertFalse(path.exists())
 
     def test_duplicate_enrollment_preserves_reference(self):
         with TemporaryDirectory() as directory:
-            path = Path(directory) / "emp01.jpg"
+            path = Path(directory) / "emp01.face"
             face = np.zeros((32, 32, 3), dtype=np.uint8)
             save_face.save_reference(path, face)
             original = path.read_bytes()
@@ -145,7 +203,7 @@ class TestEnrollment(unittest.TestCase):
 
     def test_encoding_failure_preserves_existing_reference(self):
         with TemporaryDirectory() as directory:
-            path = Path(directory) / "emp01.jpg"
+            path = Path(directory) / "emp01.face"
             path.write_bytes(b"old reference")
             with patch("cv2.resize"), patch("cv2.imencode", return_value=(False, None)):
                 with self.assertRaises(OSError):

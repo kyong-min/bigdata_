@@ -19,6 +19,10 @@ def read_unique(path, seen):
     if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size <= 5242880:
         raise ValueError("Invalid or oversized JPEG.")
     data = path.read_bytes()
+    return unique_image(data, seen)
+
+
+def unique_image(data, seen):
     digest = hashlib.sha256(data).digest()
     if digest in seen:
         raise ValueError("Duplicate JPEG across enrollments or probes.")
@@ -42,10 +46,16 @@ def evaluate(root, live=False):
         raise ValueError("Expected enrolled/ and probes/ directories.")
     seen = set()
     references = {}
-    for path in enrolled.glob("*.jpg"):
+    for path in [*enrolled.glob("*.face"), *enrolled.glob("*.jpg")]:
+        if path.stem in references:
+            raise ValueError("Duplicate enrollment for one subject.")
         if not auth.is_valid_employee_id(path.stem):
             raise ValueError("Invalid subject code.")
-        references[path.stem] = auth.load_face_vector(read_unique(path, seen)[1])
+        if path.suffix == ".face":
+            _, image = unique_image(auth.face_store.decrypt(path), seen)
+        else:
+            _, image = read_unique(path, seen)
+        references[path.stem] = auth.load_face_vector(image)
     if len(references) < 2 or {p.name for p in probes.iterdir() if p.is_dir()} != set(references):
         raise ValueError("Need matching probe folders for at least two distinct people.")
     detector = auth.load_face_detector()

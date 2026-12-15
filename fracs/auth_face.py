@@ -5,8 +5,10 @@ import numpy as np
 
 
 if __package__:
+    from . import face_store
     from .face_common import ASSET_DIR, FACE_SIZE, detect_faces, is_valid_employee_id, load_face_detector
 else:
+    import face_store
     from face_common import ASSET_DIR, FACE_SIZE, detect_faces, is_valid_employee_id, load_face_detector
 
 
@@ -42,14 +44,8 @@ def reference_vector_for(employee_id):
     if not is_valid_employee_id(employee_id):
         raise ValueError("Invalid employee ID.")
 
-    reference = ASSET_DIR / "dataset" / f"{employee_id}.jpg"
-    if reference.is_symlink() or not reference.is_file():
-        raise ValueError("Invalid or missing enrollment file.")
-    reference_image = cv2.imread(str(reference))
-    if reference_image is None:
-        raise ValueError("Unable to decode the enrolled reference image.")
-
-    return load_face_vector(reference_image)
+    reference = ASSET_DIR / "dataset" / f"{employee_id}.face"
+    return load_face_vector(face_store.decode(face_store.decrypt(reference)))
 
 
 def matches_face(input_path, employee_id):

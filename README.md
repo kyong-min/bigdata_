@@ -43,7 +43,7 @@ flowchart TD
 
     subgraph PY["Python · auth_face.py"]
         PIPE["MediaPipe expression check + Haar face detection\nGrayscale + mean-centered histogram-equalized pixels\nCosine Similarity > 0.75"]
-        DS[("fracs/dataset/{emp_id}.jpg\nreference image")]
+        DS[("fracs/dataset/{emp_id}.face\nreference image")]
     end
 
     subgraph DB["MySQL · employee_access_db"]
@@ -101,15 +101,15 @@ flowchart TD
    ```sh
    python -m venv .venv
    # Windows PowerShell
-   .\.venv\Scripts\python.exe -m pip install mediapipe==1.4.0 opencv-contrib-python numpy
+   .\.venv\Scripts\python.exe -m pip install mediapipe==1.4.0 opencv-contrib-python numpy cryptography
    # macOS or Linux
-   ./.venv/bin/python -m pip install mediapipe==1.4.0 opencv-contrib-python numpy
+   ./.venv/bin/python -m pip install mediapipe==1.4.0 opencv-contrib-python numpy cryptography
    ```
 
    Download the [Google Face Landmarker model](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) to `fracs/face_landmarker.task` on the server. This binary is excluded from Git. The matcher verifies its SHA-256 before use. Run `python -m unittest fracs.test_auth_face fracs.test_liveness` with the configured interpreter to check the installation and warm up library caches.
 
-5. Restrict dataset writes to enrollment administrators and give the matcher read-only access. Existing files are never overwritten by the enrollment tool. For re-enrollment, verify identity independently, suspend access and have an administrator retire the previous reference first. Use a filesystem supporting hard links.
-   Run `python fracs/save_face.py <employee_id>` to enroll from a webcam, or place a cropped test portrait at `fracs/dataset/<employee_id>.jpg`. Use the exact ID stored in `employinfo`. IDs can contain up to 20 ASCII letters, digits, underscores, and hyphens. Reference images and generated captures are excluded from Git. The standalone `fracs/face_test.py` script previews webcam detection and exits when you press `q`.
+5. Provision the key before enrollment (see below). Restrict dataset writes to enrollment administrators and give the matcher read-only access. Existing files are never overwritten by the enrollment tool. For re-enrollment, verify identity independently, suspend access and have an administrator retire the previous reference first. Use a filesystem supporting hard links.
+   Run `python fracs/save_face.py <employee_id>` to enroll from a webcam, after provisioning the key as described below. Use the exact ID stored in `employinfo`. IDs can contain up to 20 ASCII letters, digits, underscores, and hyphens. Reference images and generated captures are excluded from Git. The standalone `fracs/face_test.py` script previews webcam detection and exits when you press `q`.
 
 ## Run the demo
 
@@ -149,11 +149,20 @@ The server binds a random token to the employee and four random actions (close b
 
 This is an experimental expression check. There are only 81 possible action sequences. Frames are sampled independently and the camera source is unauthenticated. Edited sequences, replay and real-time synthesis remain possible. Keep the workstation controlled and require a separate factor. Before enabling physical access, measure genuine rejection and attack acceptance with consenting participants, different lighting, glasses, printed photos and screen replays. Test accessibility and provide a supervised alternative. Run pilots away from production locks.
 
+## 등록 사진 암호화 및 키 관리
+
+등록 도구는 JPEG를 메모리에서 AES-256-GCM으로 암호화한 뒤 `fracs/dataset/<사번>.face`에 저장합니다. 인증 시 파일 버전과 사번을 함께 검증합니다. 파일명에 사번이 남습니다. 키 누락, 파일 변조 또는 복호화 실패 시 인증을 중단합니다. 운영 인증은 JPG를 읽지 않습니다.
+
+- 새 설치에서만 `python fracs/face_store.py init-key`를 한 번 실행합니다. 기본 키는 사용자 홈의 `.fracs/enrollment.key`입니다. 기존 키를 덮어쓰지 않습니다. `python fracs/face_store.py check-key`는 키의 접근 가능 여부와 길이를 확인합니다.
+- 등록 도구와 서버가 같은 키를 읽도록 설정합니다. 다른 계정에서는 `FACE_KEY_FILE`로 프로젝트 밖의 절대 경로를 지정합니다. 키는 32바이트 원본입니다. POSIX에서는 소유자 전용 권한을 사용하고 Windows에서는 별도 ACL로 제한합니다. 운영 시 비밀 관리 서비스에서 키를 읽기 전용 파일로 제공하고 데이터와 분리하여 안전하게 백업합니다. 분실 시 원래 키를 복원하거나 재등록해야 합니다.
+- 이전 시 등록과 인증을 잠시 중지하고 보호된 백업을 준비합니다. `python fracs/face_store.py migrate`는 기존 소문자 `.jpg`를 암호화하고 복호화 결과를 원본과 비교합니다. 처음에는 원본을 유지합니다. 확인 후 `python fracs/face_store.py migrate --remove-originals`를 실행하면 일치가 확인된 원본만 파일별로 삭제합니다. 중단 시 재실행할 수 있습니다. 기존 백업과 스냅샷은 별도 관리합니다.
+- 검증 도구에서도 등록 파일명을 유지한 채 `ROOT/enrolled/`에 암호화 파일을 사용할 수 있습니다. 오프라인 검증용 평문 입력 및 별도 촬영 자료는 자동으로 암호화되지 않습니다.
+
 ## 사원 얼굴 비교 정확도 검증
 
 승인된 로컬 검증 자료에 임시 코드를 부여하고 실제 촬영자의 신원을 별도로 확인합니다. 한 사람당 하나의 코드만 사용합니다. Git에서 제외된 별도 폴더 또는 접근이 제한된 외부 저장소를 사용합니다. 등록 때와 다른 시간에 촬영한 자료를 사용하고 등록 사진의 복사본, 변형본, 같은 영상의 인접 프레임을 독립 시도로 세지 않습니다.
 
-- `ROOT/enrolled/A01.jpg`에 등록용 얼굴 영역 사진을 둡니다. 최소 두 명이 필요합니다.
+- `ROOT/enrolled/A01.face` 또는 별도 시험용 `ROOT/enrolled/A01.jpg`에 등록용 얼굴 영역 사진을 둡니다. 최소 두 명이 필요합니다.
 - 단일 비교는 `ROOT/probes/A01/001.jpg`처럼 원본 웹캠 프레임을 넣고 `python fracs/evaluate_faces.py ROOT`를 실행합니다.
 - 9장 검증은 별도 ROOT에서 `ROOT/probes/A01/001_NENMNSNEN/1.jpg`부터 `9.jpg`까지 실제 요청 순서대로 넣고 `python fracs/evaluate_faces.py ROOT --live`를 실행합니다. 폴더명 끝에 사전에 지정한 동작 순서를 적습니다. N은 무표정, E는 양눈 감기, M은 입 벌리기, S는 미소입니다. 클라이언트와 같이 긴 변 720픽셀 이하, 합계 5 MiB 이내로 준비합니다. 운영 앱은 사진을 보관하지 않습니다.
 - FRR은 본인 시도 중 거부된 비율, FAR은 각 시도를 다른 모든 등록자와 대조한 결과 중 통과한 비율입니다. 0~1 사이 값으로 표시합니다. 얼굴 검출이나 동작 검사 단계에서 실패한 시도도 분모에 포함하며 failed_before_comparison에 별도로 집계합니다. 온라인 토큰 만료, 통신 장애, 위조 공격 성공률은 측정하지 않습니다.
