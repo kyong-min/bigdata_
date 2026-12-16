@@ -14,6 +14,10 @@ import java.io.DataOutputStream;
 import org.opencv.imgproc.Imgproc;
 import org.opencv.core.Size;
 import java.awt.EventQueue;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.rmi.NotBoundException;
 import java.rmi.RemoteException;
 import java.util.concurrent.Callable;
@@ -32,12 +36,31 @@ public class ClientMain {
         }
     }
 
+    private record Request(String employeeId, CapturePace pace) {}
+
+    private static Request request() {
+        var id = new JTextField(18);
+        var relaxed = new JCheckBox("천천히 촬영 (약 15초)");
+        Object[] form = {"사원번호", id, "정면을 보고 소리가 날 때까지 표정을 유지하세요.",
+                "동작 후에는 눈을 뜨고 무표정으로 돌아오세요.", relaxed};
+        id.addAncestorListener(new javax.swing.event.AncestorListener() {
+            public void ancestorAdded(javax.swing.event.AncestorEvent event) {
+                EventQueue.invokeLater(id::requestFocusInWindow);
+            }
+            public void ancestorRemoved(javax.swing.event.AncestorEvent event) {}
+            public void ancestorMoved(javax.swing.event.AncestorEvent event) {}
+        });
+        int result = JOptionPane.showOptionDialog(null, form, "얼굴 인증 · 기본 약 9초",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, null,
+                new String[]{"촬영 시작", "취소"}, "촬영 시작");
+        if (result != 0) return null;
+        return new Request(id.getText().trim(), relaxed.isSelected() ? CapturePace.RELAXED : CapturePace.STANDARD);
+    }
+
     private static void runAuthentication() throws Exception {
-        String employeeId = onEventThread(() -> JOptionPane.showInputDialog("사원번호를 입력하세요:"));
-        if (employeeId == null) {
-            return;
-        }
-        employeeId = employeeId.trim();
+        Request request = onEventThread(ClientMain::request);
+        if (request == null) return;
+        String employeeId = request.employeeId();
         if (!AuthInput.isValidEmployeeId(employeeId)) {
             showMessage("올바른 사원번호를 입력하세요.");
             return;
@@ -52,7 +75,6 @@ public class ClientMain {
             return;
         }
 
-        showMessage("정면을 보고 안내에 따라 표정을 유지하세요. 안내가 바뀔 때마다 자동 촬영합니다.");
         long started = System.nanoTime();
         String token;
         byte[] image;
@@ -63,7 +85,9 @@ public class ClientMain {
                 showMessage("인증을 시작할 수 없습니다. 잠시 후 다시 시도하세요.");
                 return;
             }
-            image = captureSequence(token.substring(37));
+            image = captureSequence(token.substring(37), request.pace());
+        } catch (CancellationException cancelled) {
+            return;
         } catch (RemoteException e) {
             showMessage("인증 서버에 연결할 수 없습니다.");
             return;
@@ -85,7 +109,7 @@ public class ClientMain {
             long submitted = System.nanoTime();
             boolean authenticated = authService.verifyChallenge(token, image);
             long finished = System.nanoTime();
-            LOGGER.info("Authentication timing (ms) captureAndSetup=" + (submitted - started) / 1_000_000
+            LOGGER.info("Authentication timing (ms) pace=" + request.pace() + " captureAndSetup=" + (submitted - started) / 1_000_000
                     + " serverRoundTrip=" + (finished - submitted) / 1_000_000
                     + " total=" + (finished - started) / 1_000_000);
             showMessage(authenticated ? "인증 성공! 출입이 허용되었습니다." : "인증 실패! 출입이 거부되었습니다.");
@@ -108,18 +132,22 @@ public class ClientMain {
         return task.get();
     }
 
-    private static byte[] captureSequence(String poses) throws Exception {
+    private static byte[] captureSequence(String poses, CapturePace pace) throws Exception {
         VideoCapture camera = new VideoCapture(0);
         Mat frame = new Mat();
         Mat scaled = new Mat();
         MatOfByte image = new MatOfByte();
         JDialog dialog = onEventThread(() -> new JDialog());
         JLabel label = onEventThread(() -> new JLabel("", JLabel.CENTER));
+        var cancelled = new AtomicBoolean();
         var packet = new ByteArrayOutputStream();
         var output = new DataOutputStream(packet);
         try {
             if (!camera.isOpened()) throw new IllegalStateException("웹캠 연결 실패");
             onEventThread(() -> {
+                dialog.addWindowListener(new WindowAdapter() {
+                    @Override public void windowClosing(WindowEvent e) { cancelled.set(true); }
+                });
                 dialog.add(label);
                 label.setFont(label.getFont().deriveFont(22f));
                 dialog.setSize(560, 160);
@@ -135,12 +163,15 @@ public class ClientMain {
                     default -> "눈을 뜨고 입을 다문 무표정";
                 };
                 String prompt = (i + 1) + " / " + poses.length() + "   " + instruction;
-                onEventThread(() -> { label.setText(prompt); return null; });
-                long start = System.nanoTime();
-                do {
-                    if (!onEventThread(dialog::isShowing)) throw new IllegalStateException("촬영 취소");
+                onEventThread(() -> {
+                    label.setText(prompt);
+                    label.paintImmediately(label.getVisibleRect());
+                    return null;
+                });
+                pace.capture(i, poses.charAt(i), () -> {
+                    if (cancelled.get()) throw new CancellationException();
                     if (!camera.read(frame) || frame.empty()) throw new IllegalStateException("촬영 실패");
-                } while (System.nanoTime() - start < 1_700_000_000L);
+                });
                 double scale = Math.min(1.0, 720.0 / Math.max(frame.cols(), frame.rows()));
                 Imgproc.resize(frame, scaled, new Size(), scale, scale, Imgproc.INTER_AREA);
                 if (!Imgcodecs.imencode(".jpg", scaled, image)) throw new IllegalStateException("JPEG 변환 실패");
@@ -151,6 +182,7 @@ public class ClientMain {
                 output.write(jpeg);
                 java.awt.Toolkit.getDefaultToolkit().beep();
             }
+            if (cancelled.get()) throw new CancellationException();
             return packet.toByteArray();
         } finally {
             image.release();
