@@ -72,10 +72,13 @@ def main():
             raise ValueError("기존 JPG를 먼저 암호화하세요.")
         if path.exists() or path.is_symlink():
             raise FileExistsError("이미 등록된 사번입니다. 관리자에게 문의하세요.")
+        with face_store.registry.session() as central:
+            if any(emp.lower() == path.stem.lower() for emp in central.rows):
+                raise FileExistsError("이미 중앙 등록된 사번입니다.")
         if enroll(path):
             print("암호화 저장 완료")
             return 0
-    except (OSError, ValueError, cv2.error) as error:
+    except (OSError, ValueError, RuntimeError, cv2.error) as error:
         print(f"얼굴 등록 오류: {error}", file=sys.stderr)
         return 1
     print("얼굴 등록을 취소했습니다.")

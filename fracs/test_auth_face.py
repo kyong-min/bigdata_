@@ -87,6 +87,11 @@ class EncryptedFixture(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.key = Path(temporary.name) / "test.key"
         self.enterContext(patch.dict(os.environ, FACE_KEY_FILE=str(self.key)))
+        if __package__:
+            from .registry_fixture import Fixture
+        else:
+            from registry_fixture import Fixture
+        self.enterContext(patch.object(auth_face.face_store.registry, "session", Fixture().session))
         self.enterContext(patch.object(auth_face.face_store, "DATASET", Path(temporary.name)))
         auth_face.face_store.init_key()
         self.enterContext(patch.object(auth_face.identity, "reference", return_value=np.ones(128)))

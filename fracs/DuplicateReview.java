@@ -27,7 +27,8 @@ public class DuplicateReview {
         root.add(title, BorderLayout.NORTH);
         JPanel photos = new JPanel(new GridLayout(1,2,18,0));
         photos.add(portrait("신규 사번  " + fields[0],current));
-        photos.add(portrait("기존 사번  " + fields[1],existing));
+        String site = fields.length > 6 ? fields[6] + " · " : "";
+        photos.add(portrait(site + "기존 사번  " + fields[1],existing));
         root.add(photos);
         JPanel footer = new JPanel(new GridLayout(0,1,0,6));
         footer.add(new JLabel(blocked ? "기존 얼굴과 매우 유사합니다. 저장하지 않고 기존 사번을 확인하세요."

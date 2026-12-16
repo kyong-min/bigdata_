@@ -21,6 +21,7 @@ REVIEW = .40
 class Candidate:
     employee: str
     score: float
+    branch: str = ""
 
 
 @contextmanager
@@ -78,9 +79,9 @@ def review(employee, jpeg, matches, read_candidate):
             result = subprocess.run(
                 ["java", "-Dfile.encoding=UTF-8", str(source)], timeout=120,
                 input=(f"{employee} {match.employee} {match.score:.4f} {index} {len(matches)} "
-                       f"{int(blocked)}\n").encode("ascii") + payload,
+                       f"{int(blocked)} {match.branch}\n").encode("ascii") + payload,
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                env={k: v for k, v in os.environ.items() if not k.startswith("EMPLOYEE_DB_")})
+                env={k: v for k, v in os.environ.items() if not k.startswith(("EMPLOYEE_DB_", "FACE_REGISTRY_", "MYSQL_"))})
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise PermissionError("검토 창을 실행할 수 없거나 시간이 만료되었습니다. 저장하지 않았습니다.") from exc
         if blocked or result.returncode != 0 or result.stdout != b"APPROVE\n":
@@ -94,10 +95,11 @@ def audit():
         import face_store
     face_store.enrollment_access.require_admin()
     gallery = []
-    with exclusive(face_store.DATASET):
-        for employee, vector in face_store.gallery(face_store.DATASET):
+    with face_store.registry.session() as central:
+        for employee, vector in central.gallery():
             for match in compare(vector, gallery):
-                print(f"{employee}  {match.employee}  {match.score:.4f}")
+                print(central.rows[employee][0], employee, central.rows[match.employee][0],
+                      match.employee, f"{match.score:.4f}")
             gallery.append((employee, vector))
     print(f"등록 {len(gallery)}명 검사 완료. 검토 기준 {REVIEW:.2f} 이상.")
 

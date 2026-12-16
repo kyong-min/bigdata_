@@ -25,6 +25,11 @@ class DuplicateTest(unittest.TestCase):
         self.folder.mkdir()
         self.key = Path(tmp) / "test.key"
         self.enterContext(patch.dict(os.environ, FACE_KEY_FILE=str(self.key)))
+        if __package__:
+            from .registry_fixture import Fixture
+        else:
+            from registry_fixture import Fixture
+        self.enterContext(patch.object(store.registry, "session", Fixture().session))
         self.enterContext(patch.object(store, "DATASET", self.folder))
         self.enterContext(patch.object(store.enrollment_access, "require_admin"))
         store.init_key()

@@ -144,7 +144,8 @@ final class AuthServiceImpl implements AuthService {
         var matcher = new ProcessBuilder(pythonExecutable(), Path.of("fracs", script).toAbsolutePath().toString())
                 .redirectError(ProcessBuilder.Redirect.DISCARD);
         matcher.command().addAll(java.util.List.of(args));
-        matcher.environment().keySet().removeIf(key -> key.startsWith("EMPLOYEE_DB_") || key.equals("MYSQL_PWD"));
+        matcher.environment().keySet().removeIf(key -> key.startsWith("EMPLOYEE_DB_") || key.startsWith("FACE_REGISTRY_")
+                || key.equals("MYSQL_PWD"));
         matcher.environment().put("OPENCV_IO_MAX_IMAGE_WIDTH", Integer.toString(MAX_IMAGE_DIMENSION));
         matcher.environment().put("OPENCV_IO_MAX_IMAGE_HEIGHT", Integer.toString(MAX_IMAGE_DIMENSION));
         return matcher;

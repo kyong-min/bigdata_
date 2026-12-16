@@ -23,6 +23,8 @@ public final class AccessAdmin extends JPanel {
     final JTextField search = new JTextField(20);
     final JTextField reason = new JTextField(24);
     final JButton[] buttons = new JButton[ACTIONS.length];
+    final JButton reviews = new JButton("예외 승인 이력");
+    private boolean readingReviews;
     final JButton refresh = new JButton("새로고침");
     final JLabel message = new JLabel("관리자 로그인 후 사원을 선택하세요.");
     private final DBUtil db;
@@ -66,6 +68,8 @@ public final class AccessAdmin extends JPanel {
         var input = new JPanel(new BorderLayout(10,0));
         input.add(new JLabel("변경 사유 (필수, 200자 이내)"),BorderLayout.WEST);
         input.add(reason);
+        input.add(reviews, BorderLayout.EAST);
+        reviews.addActionListener(e -> showReviews(value(0)));
         bottom.add(input);
         var actions = new JPanel(new GridLayout(1,5,8,0));
         for (int i=0;i<buttons.length;i++) {
@@ -92,6 +96,7 @@ public final class AccessAdmin extends JPanel {
     private String value(int col) { return table.getValueAt(table.getSelectedRow(),col).toString(); }
 
     private void enableActions() {
+        reviews.setEnabled(!busy && !readingReviews && table.getSelectedRow() >= 0);
         boolean selected = !busy && table.getSelectedRow() >= 0 && !value(3).equals("퇴사");
         reason.setEnabled(selected);
         boolean ready = selected && !reason.getText().isBlank() && reason.getText().length()<=200;
@@ -101,6 +106,57 @@ public final class AccessAdmin extends JPanel {
         buttons[2].setEnabled(active && value(4).equals("허용"));
         buttons[3].setEnabled(active);
         buttons[4].setEnabled(ready);
+    }
+
+    private void showReviews(String employee) {
+        readingReviews = true;
+        enableActions();
+        new SwingWorker<List<Object[]>,Void>() {
+            protected List<Object[]> doInBackground() throws SQLException {
+                var rows = new ArrayList<Object[]>();
+                try (var c = db.getConnection(); var query = c.prepareStatement("""
+                        SELECT DATE_FORMAT(approved_at,'%Y-%m-%d %H:%i:%s'),branch,emp_id,
+                               candidate_branch,candidate_id,ROUND(score,4),approved_by
+                        FROM face_review_history WHERE emp_id=? OR candidate_id=?
+                        ORDER BY review_id DESC LIMIT 100
+                        """)) {
+                    query.setString(1,employee);
+                    query.setString(2,employee);
+                    query.setQueryTimeout(8);
+                    try (var r = query.executeQuery()) {
+                        while (r.next()) rows.add(new Object[]{r.getString(1),r.getString(2),r.getString(3),
+                                r.getString(4),r.getString(5),r.getString(6),r.getString(7)});
+                    }
+                }
+                return rows;
+            }
+            protected void done() {
+                readingReviews = false;
+                enableActions();
+                if (!isShowing()) return;
+                var history = new DefaultTableModel(new String[]{"승인 시각 (DB)", "등록 지점","신규 사번",
+                        "후보 지점","후보 사번","유사도","승인 계정"},0) {
+                    public boolean isCellEditable(int row,int col) { return false; }
+                };
+                try {
+                    for (var row:get()) history.addRow(row);
+                } catch (Exception failure) {
+                    message.setText("이력 조회 실패 · 중앙 DB 연결과 승인 이력 조회 권한을 확인하세요.");
+                    return;
+                }
+                var list = new JTable(history);
+                list.setDefaultRenderer(Object.class,table.getDefaultRenderer(Object.class));
+                list.setRowHeight(30);
+                list.setAutoCreateRowSorter(true);
+                list.getColumnModel().getColumn(0).setPreferredWidth(170);
+                list.getColumnModel().getColumn(6).setPreferredWidth(180);
+                list.setPreferredScrollableViewportSize(new Dimension(850,240));
+                Object content = history.getRowCount()==0 ? "관련 승인 내역이 없습니다." :
+                        new Object[]{"신분증과 사원 명부 대조 후 서로 다른 사람으로 확인한 기록 · 최근 100건",new JScrollPane(list)};
+                JOptionPane.showMessageDialog(AccessAdmin.this,content,"예외 승인 이력 · "+employee,
+                        JOptionPane.PLAIN_MESSAGE);
+            }
+        }.execute();
     }
 
     private void confirm(int index) {
