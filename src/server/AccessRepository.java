@@ -9,6 +9,7 @@ import java.sql.SQLException;
 
 final class AccessRepository {
     private static final String NOW = "CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(6)) * 1000000 AS SIGNED)";
+    private static final String ELIGIBLE = "p.employment_status = 'ACTIVE' AND p.access_enabled = 1";
     private final DBUtil database;
 
     AccessRepository(DBUtil database) {
@@ -24,9 +25,10 @@ final class AccessRepository {
 
     String findUnlockedEmployee(String employeeId) throws SQLException {
         String sql = """
-                SELECT e.emp_id FROM employinfo e LEFT JOIN auth_lockout a ON e.emp_id = a.emp_id
+                SELECT e.emp_id FROM employinfo e JOIN employee_access p ON p.emp_id = e.emp_id
+                LEFT JOIN auth_lockout a ON e.emp_id = a.emp_id
                 WHERE e.emp_id = ? AND COALESCE(a.locked_until, 0) <=
-                """ + NOW;
+                """ + NOW + " AND " + ELIGIBLE;
         try (var connection = database.getConnection();
              var statement = prepare(connection, sql, employeeId, 1);
              var rows = statement.executeQuery()) {
@@ -38,6 +40,16 @@ final class AccessRepository {
         try (var connection = database.getConnection()) {
             connection.setAutoCommit(false);
             try {
+                // A status change during matching must take effect before granting access.
+                // Hold the shared policy lock through the audit commit.
+                try (var policy = prepare(connection, "SELECT p.emp_id FROM employee_access p "
+                        + "WHERE p.emp_id = ? AND " + ELIGIBLE + " FOR SHARE", employeeId, 1);
+                     var row = policy.executeQuery()) {
+                    if (!row.next()) {
+                        connection.rollback();
+                        return false;
+                    }
+                }
                 // The upsert acquires the per-employee write lock, including the first attempt.
                 try (var claim = prepare(connection, """
                         INSERT INTO auth_lockout (emp_id) VALUES (?)

@@ -58,6 +58,8 @@ flowchart TD
 
     IF --> V --> SEM --> FIND
     FIND -- "SELECT emp_id" --> EI
+    FIND --> POLICY[("employee_access")]
+    REC -- "recheck before commit" --> POLICY
     FIND --> LK
     FIND --> MATCH
     MATCH -- "python auth_face.py --live emp_id poses" --> PIPE
@@ -74,7 +76,7 @@ flowchart TD
 
 1. Client obtains a one-time challenge via RMI and captures nine JPEG frames
 2. Server validates the input format and size, then acquires a semaphore slot (max 4 concurrent)
-3. `employinfo` table is queried to confirm the employee exists
+3. `employinfo` table is queried to confirm the employee exists, is ACTIVE and has an explicit access grant
 4. The server streams the length-prefixed JPEG sequence to `auth_face.py` through stdin
 5. For each frame, the script checks the requested expression with MediaPipe, detects the face region via Haar Cascade, vectorises it with Grayscale + histogram equalisation, and compares it to the stored reference using cosine similarity
 6. The result is written to `accesslog` and returned to the client as a boolean
@@ -90,7 +92,7 @@ flowchart TD
    mysql -u root -p employee_access_db -e "INSERT INTO employinfo (emp_id, name) VALUES ('demo01', 'Demo User')"
    ```
 
-3. Give the application account `SELECT` on `employinfo` and `INSERT` on `accesslog`, plus `SELECT, INSERT, UPDATE` on `auth_lockout`. Configure these environment variables in the Eclipse launch configuration for the server or combined launcher. Use the same DB variables for `util.DBTest`.
+3. Give the application account `SELECT` on `employinfo` and `employee_access` and `INSERT` on `accesslog`, plus `SELECT, INSERT, UPDATE` on `auth_lockout`. Configure these environment variables in the Eclipse launch configuration for the server or combined launcher. Use the same DB variables for `util.DBTest`.
 
    | Variable | Value |
    | --- | --- |
@@ -114,6 +116,53 @@ flowchart TD
 
 5. Configure the enrollment group, then provision the key (see below). Restrict dataset writes to enrollment administrators and give the matcher read-only access. Existing files are never overwritten by the enrollment tool. For re-enrollment, verify identity independently, suspend access and have an administrator retire the previous reference first. Use a filesystem supporting hard links.
    Run `python fracs/save_face.py <employee_id>` to enroll from a webcam, after provisioning the key as described below. Use the exact ID stored in `employinfo`. IDs can contain up to 20 ASCII letters, digits, underscores, and hyphens. Reference images and generated captures are excluded from Git. The standalone `fracs/face_test.py` script previews webcam detection and exits when you press `q`.
+
+## 재직 상태와 출입 권한 관리
+
+재직(ACTIVE)과 출입 허용(ALLOW)이 모두 필요합니다. 상태 미지정, 휴직(LEAVE), 퇴사(RESIGNED), 출입 정지(DENY)는 출입을 차단합니다. 인증 서버는 얼굴 비교 전과 결과를 저장하는 트랜잭션 안에서 다시 확인합니다. 권한 거부는 얼굴 불일치 횟수에 더하지 않습니다. 권한 허용은 기존 인증 실패 잠금을 해제하지 않습니다.
+
+### 설치 및 전환
+
+MySQL 8.0.29 이상에서 mysql 클라이언트로 실행합니다. 새 DB에는 `DB/employee_access_db.sql`에 포함돼 있습니다. 기존 DB에서는 잠금 테이블 적용 후 `DB/upgrade_employee_access.sql`을 실행합니다. 기존 사원번호 열의 문자셋과 정렬 규칙이 일치해야 합니다. 프로시저 소유자는 유지되는 배포 계정을 사용합니다. 같은 이름의 기존 프로시저는 교체하지 않습니다.
+
+실제 서비스 계정과 개인별 권한 관리자 계정에 맞게 아래 예시를 조정합니다. 얼굴 등록용 OS 그룹은 출입 권한 변경 권한을 부여하지 않습니다. 인증 서버에는 관리 프로시저 실행이나 정책 쓰기 권한을 주지 않습니다.
+
+```sql
+USE employee_access_db;
+GRANT SELECT ON employee_access_db.employee_access TO 'project_user'@'localhost';
+GRANT EXECUTE ON PROCEDURE employee_access_db.manage_employee_access TO 'access_admin'@'localhost';
+GRANT SELECT ON employee_access_db.employee_access TO 'access_admin'@'localhost';
+GRANT SELECT ON employee_access_db.employee_access_history TO 'access_admin'@'localhost';
+```
+
+**새 서버로 전환하기 전에** 인사 명부와 대조해 기존 사원별 상태 및 허용 여부를 지정합니다. 기존 서버는 이 정책을 검사하지 않으므로 전환 중 출입을 별도 통제합니다. 다음 조회는 사원 조회 권한이 있는 배포 담당자가 실행합니다.
+
+```sql
+SELECT COUNT(*) AS unassigned FROM employinfo e
+LEFT JOIN employee_access p ON p.emp_id=e.emp_id WHERE p.emp_id IS NULL;
+```
+
+### 관리자 명령
+
+개인별 DB 계정으로 별도 연결에서 실행합니다. 각 호출은 자체 트랜잭션으로 변경 전후 상태, 접속 계정, 사유와 시간을 함께 저장합니다. 사번 대소문자는 DB와 일치해야 합니다. 사유에 민감한 인사 정보를 입력하지 마세요.
+
+데모 사원의 최초 출입 승인 예시입니다.
+
+```sql
+CALL manage_employee_access('demo01','ACTIVE','입사 확인');
+CALL manage_employee_access('demo01','ALLOW','출입 승인');
+SELECT * FROM employee_access WHERE emp_id='demo01';
+SELECT * FROM employee_access_history WHERE emp_id='demo01' ORDER BY change_id DESC;
+```
+
+| 작업 | 명령 예시와 결과 |
+| --- | --- |
+| 일시 정지 | `CALL manage_employee_access('demo01','DENY','출입 정지');` 재직 상태 유지 |
+| 휴직 | `CALL manage_employee_access('demo01','LEAVE','휴직 발령');` 허용 해제 |
+| 복직 | `CALL manage_employee_access('demo01','ACTIVE','복직 확인');` 이후 ALLOW 별도 실행 |
+| 퇴사 | `CALL manage_employee_access('demo01','RESIGNED','퇴사 발령');` 해당 사번 재활성화 차단 |
+
+퇴사자의 얼굴 데이터는 자동 삭제되지 않습니다. 보관 정책에 따라 따로 폐기하고 재입사 시 새 사번으로 등록합니다. 날짜에 따른 자동 전환은 없으며 관리자가 발령 시점에 처리합니다.
 
 ## 시작 전 자가진단
 
