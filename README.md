@@ -2,7 +2,7 @@
 
 A Java Swing client requests a one-time expression sequence for an employee ID and submits nine webcam frames to a Java RMI service. The server checks the employee in MySQL, runs the Python face matcher on the submitted image, and writes the verification result to MySQL before returning it to the client.
 
-Use this repository for local demonstrations with synthetic or consented test data. The matcher compares resized pixel values using cosine similarity and has no liveness detection. It is unsuitable as the sole control for physical access.
+Use this repository for local demonstrations with synthetic or consented test data. The matcher uses YuNet and SFace with a MediaPipe expression challenge. It is unsuitable as the sole control for physical access.
 
 ## Project layout
 
@@ -42,7 +42,7 @@ flowchart TD
     end
 
     subgraph PY["Python · auth_face.py"]
-        PIPE["MediaPipe expression check + Haar face detection\nGrayscale + mean-centered histogram-equalized pixels\nCosine Similarity > 0.75"]
+        PIPE["MediaPipe expression check + YuNet detection\nSFace aligned embedding\nCosine similarity > 0.50"]
         DS[("fracs/dataset/{emp_id}.face\nreference image")]
     end
 
@@ -78,7 +78,7 @@ flowchart TD
 2. Server validates the input format and size, then acquires a semaphore slot (max 4 concurrent)
 3. `employinfo` table is queried to confirm the employee exists, is ACTIVE and has an explicit access grant
 4. The server streams the length-prefixed JPEG sequence to `auth_face.py` through stdin
-5. For each frame, the script checks the requested expression with MediaPipe, detects the face region via Haar Cascade, vectorises it with Grayscale + histogram equalisation, and compares it to the stored reference using cosine similarity
+5. For each frame, the script checks the requested expression with MediaPipe, detects and aligns the face using YuNet landmarks, extracts an SFace embedding, and compares it to the stored reference using cosine similarity
 6. The result is written to `accesslog` and returned to the client as a boolean
 
 ## Local setup
@@ -111,6 +111,8 @@ flowchart TD
    # macOS or Linux
    ./.venv/bin/python -m pip install mediapipe==1.4.0 opencv-contrib-python numpy cryptography
    ```
+
+   Install both OpenCV Zoo files in `fracs/` under their original filenames. [YuNet 2023mar](https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx) and [SFace 2021dec](https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx) are excluded from Git. See `fracs/identity.py` for pinned SHA-256 values. Enrollment preview uses Haar, then requires successful YuNet alignment and SFace extraction from the JPEG before saving. Validate existing encrypted references with `server.ServerMain --check` before deployment. A reference that cannot be aligned must be re-enrolled. There is no fallback to pixel matching.
 
    Download the [Google Face Landmarker model](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) to `fracs/face_landmarker.task` on the server. This binary is excluded from Git. The matcher verifies its SHA-256 before use. Run `python -m unittest fracs.test_auth_face fracs.test_liveness` with the configured interpreter to check the installation and warm up library caches.
 
@@ -240,7 +242,7 @@ The RMI interface exposes face authentication only. Read access history through 
 
 Without DB credentials, `test.AuthInputValidationTest` checks startup refusal only. For the full RMI suite use a disposable MySQL schema with the project tables, `EMPLOYEE_DB_URL=jdbc:mysql://127.0.0.1:<port>/auth_lockout_test`, service credentials, a configured matcher and TCP port 1099 free.
 
-The matcher uses mean-centered cosine similarity to avoid matching uniform images by brightness. The 0.75 decision threshold has not been calibrated on a representative dataset. Expression thresholds are also uncalibrated.
+The SFace cosine threshold (> 0.50) is a pilot setting and has not been calibrated on a representative employee dataset. Expression thresholds are also uncalibrated.
 
 ## Active challenge limitations
 
@@ -266,6 +268,21 @@ This is an experimental expression check. There are only 81 possible action sequ
 - 등록 도구와 서버가 같은 키를 읽도록 설정합니다. 다른 계정에서는 `FACE_KEY_FILE`로 프로젝트 밖의 절대 경로를 지정합니다. 키는 32바이트 원본입니다. POSIX에서는 소유자 전용 권한을 사용하고 Windows에서는 별도 ACL로 제한합니다. 운영 시 비밀 관리 서비스에서 키를 읽기 전용 파일로 제공하고 데이터와 분리하여 안전하게 백업합니다. 분실 시 원래 키를 복원하거나 재등록해야 합니다.
 - 이전 시 등록과 인증을 잠시 중지하고 보호된 백업을 준비합니다. `python fracs/face_store.py migrate`는 기존 소문자 `.jpg`를 암호화하고 복호화 결과를 원본과 비교합니다. 처음에는 원본을 유지합니다. 확인 후 `python fracs/face_store.py migrate --remove-originals`를 실행하면 일치가 확인된 원본만 파일별로 삭제합니다. 중단 시 재실행할 수 있습니다. 기존 백업과 스냅샷은 별도 관리합니다.
 - 검증 도구에서도 등록 파일명을 유지한 채 `ROOT/enrolled/`에 암호화 파일을 사용할 수 있습니다. 오프라인 검증용 평문 입력 및 별도 촬영 자료는 자동으로 암호화되지 않습니다.
+
+## 공개 데이터 비교 결과
+
+[Olivetti Research Laboratory, Cambridge의 ORL 데이터](https://www.cl.cam.ac.uk/Research/DTG/attarchive/pub/data/att_faces.zip)로 단일 사진 비교를 수행했습니다. OpenCV 5.1.0에서 각 사람의 1번 사진은 200×200 JPEG 등록용, 2~10번은 원본 크기 JPEG 검증용으로 고정했습니다. 검출 실패도 거부에 포함합니다. 40명 모두 등록됐습니다.
+
+| 방식 | 본인 통과 / 360 | 타인 통과 / 14,040 | 검출 실패 |
+|---|---:|---:|---:|
+| 기존 Haar + 픽셀 비교 > 0.75 | 1 | 0 | 131 |
+| 기존 픽셀 비교만 적용 > 0.75 | 160 | 40 | 0 |
+| YuNet + SFace > 0.50 (기존) | 353 | 0 | 0 |
+| YuNet + SFace > 0.50 (좌우 반전 특징 결합) | 355 | 0 | 0 |
+
+[추가 검증 결과와 배포 조건](verification/README.md)에서 안경, 조명, 재생 및 처리 시간을 확인할 수 있습니다.
+
+재현 명령은 `python fracs/benchmark_orl.py output/att_faces.zip`입니다. 원본 ZIP SHA-256은 `509d763bd2276aa054d260d7f1000e8be212738134f2f83d8ff13bc2adf1c8ec`입니다. 기존 검출기는 얼굴 중심으로 잘린 92×112 흑백 사진을 다시 잘라 비교하므로 실제 웹캠과 차이가 큽니다. 검출을 생략한 행은 참고용입니다. 동일인의 사진을 반복 사용한 비교이며, 0건은 오수락 위험이 없다는 의미가 아닙니다. 실제 직원, 표정 9장 전체 통과율, 위조 탐지 성능은 별도 측정해야 합니다.
 
 ## 사원 얼굴 비교 정확도 검증
 

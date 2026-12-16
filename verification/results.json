@@ -1,0 +1,149 @@
+{
+  "conditions": {
+    "failed_enrollments": 0,
+    "glasses": {
+      "accepted": 14,
+      "genuine_trials": 14,
+      "detection_failures": 0,
+      "false_accepts": 0,
+      "impostor_trials": 196,
+      "duplicates_excluded": 1
+    },
+    "noglasses": {
+      "accepted": 8,
+      "genuine_trials": 8,
+      "detection_failures": 0,
+      "false_accepts": 0,
+      "impostor_trials": 112,
+      "duplicates_excluded": 7
+    },
+    "centerlight": {
+      "accepted": 14,
+      "genuine_trials": 14,
+      "detection_failures": 0,
+      "false_accepts": 0,
+      "impostor_trials": 196,
+      "duplicates_excluded": 0
+    },
+    "leftlight": {
+      "accepted": 15,
+      "genuine_trials": 15,
+      "detection_failures": 0,
+      "false_accepts": 0,
+      "impostor_trials": 210,
+      "duplicates_excluded": 0
+    },
+    "rightlight": {
+      "accepted": 15,
+      "genuine_trials": 15,
+      "detection_failures": 0,
+      "false_accepts": 0,
+      "impostor_trials": 210,
+      "duplicates_excluded": 0
+    },
+    "happy": {
+      "accepted": 15,
+      "genuine_trials": 15,
+      "detection_failures": 0,
+      "false_accepts": 0,
+      "impostor_trials": 210,
+      "duplicates_excluded": 0
+    },
+    "sleepy": {
+      "accepted": 15,
+      "genuine_trials": 15,
+      "detection_failures": 0,
+      "false_accepts": 0,
+      "impostor_trials": 210,
+      "duplicates_excluded": 0
+    },
+    "surprised": {
+      "accepted": 15,
+      "genuine_trials": 15,
+      "detection_failures": 0,
+      "false_accepts": 0,
+      "impostor_trials": 210,
+      "duplicates_excluded": 0
+    },
+    "sad": {
+      "accepted": 14,
+      "genuine_trials": 14,
+      "detection_failures": 0,
+      "false_accepts": 0,
+      "impostor_trials": 196,
+      "duplicates_excluded": 1
+    },
+    "wink": {
+      "accepted": 15,
+      "genuine_trials": 15,
+      "detection_failures": 0,
+      "false_accepts": 0,
+      "impostor_trials": 210,
+      "duplicates_excluded": 0
+    },
+    "dark": {
+      "accepted": 14,
+      "genuine_trials": 14,
+      "detection_failures": 0,
+      "false_accepts": 0,
+      "impostor_trials": 196,
+      "duplicates_excluded": 1
+    },
+    "bright": {
+      "accepted": 14,
+      "genuine_trials": 14,
+      "detection_failures": 0,
+      "false_accepts": 0,
+      "impostor_trials": 196,
+      "duplicates_excluded": 1
+    }
+  },
+  "sequences": {
+    "distinct_accepted": 0,
+    "distinct_trials": 14,
+    "still_accepted": 0,
+    "still_trials": 15,
+    "expressions_accepted": 0,
+    "sequences": 15,
+    "nine_identity_pass": 15,
+    "replay_accepted": 0,
+    "replay_orders": 81,
+    "unique_clips": 1,
+    "nine_processing_ms_p50_p95": [
+      163.55350000958424,
+      168.4800830014865
+    ]
+  },
+  "orl": {
+    "old_haar": {
+      "threshold": 0.75,
+      "enrollment_failures": 0,
+      "detection_failures": 131,
+      "comparisons": 9160,
+      "genuine": 360,
+      "rejected": 359,
+      "impostors": 14040,
+      "false_accepts": 0
+    },
+    "old_precropped": {
+      "threshold": 0.75,
+      "enrollment_failures": 0,
+      "detection_failures": 0,
+      "comparisons": 14400,
+      "genuine": 360,
+      "rejected": 200,
+      "impostors": 14040,
+      "false_accepts": 40
+    },
+    "yunet_sface": {
+      "threshold": 0.5,
+      "enrollment_failures": 0,
+      "detection_failures": 0,
+      "comparisons": 14400,
+      "genuine": 360,
+      "rejected": 5,
+      "impostors": 14040,
+      "false_accepts": 0
+    }
+  }
+}

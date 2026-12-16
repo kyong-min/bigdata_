@@ -7,13 +7,14 @@ import cv2
 import numpy as np
 
 if __package__:
-    from . import evaluate_faces as ev
+    from . import evaluate_faces as ev, legacy_pixels
 else:
-    import evaluate_faces as ev
+    import evaluate_faces as ev, legacy_pixels
 
 
 class EvaluationTest(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(ev.auth.identity, "reference", side_effect=legacy_pixels.load_face_vector))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
@@ -25,7 +26,7 @@ class EvaluationTest(unittest.TestCase):
             cv2.imwrite(str(self.root / "enrolled" / (key+".jpg")), img)
             cv2.imwrite(str(self.root / "probes" / key / "test.jpg"), np.roll(img, 1, axis=1))
 
-    @patch.object(ev.auth, "detect_faces", return_value=[(0, 0, 200, 200)])
+    @patch.object(ev.auth.identity, "feature", side_effect=legacy_pixels.load_face_vector)
     def test_known_counts(self, detect):
         cv2.imwrite(str(self.root / "probes/b/wrong.jpg"), np.roll(self.image, 2, axis=1))
         stats = ev.evaluate(self.root)

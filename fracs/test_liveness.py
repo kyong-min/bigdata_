@@ -25,14 +25,28 @@ def observation(pose):
 
 class TestLiveSequence(unittest.TestCase):
     def setUp(self):
-        jpeg = cv2.imencode(".jpg", np.zeros((160, 160, 3), np.uint8))[1].tobytes()
-        self.packet = (len(jpeg).to_bytes(4, "big") + jpeg) * 9
+        self.packet = b""
+        for i in range(9):
+            jpeg = cv2.imencode(".jpg", np.random.default_rng(i).integers(0, 256, (160,160,3), np.uint8))[1].tobytes()
+            self.packet += len(jpeg).to_bytes(4, "big") + jpeg
+
+    def test_duplicate_capture_denied_even_with_valid_scores(self):
+        size = int.from_bytes(self.packet[:4], "big")
+        self.packet = self.packet[:4+size]*9
+        self.assertFalse(self.check_sequence(POSES))
 
     def check_sequence(self, observed, identity=lambda frame, points: True):
         with patch.object(liveness, "open_model") as model:
             model.return_value.__enter__.return_value.detect.side_effect = [
                 observation(p) for p in observed]
             return liveness.verify(io.BytesIO(self.packet), POSES, auth_face.read_capture, identity)
+
+    def test_brightness_replay(self):
+        frame = np.zeros((160,160,3), np.uint8)
+        frame[:, 50:] = 200
+        a = liveness.scene_signature(frame)
+        b = liveness.scene_signature(cv2.convertScaleAbs(frame, alpha=.8))
+        self.assertGreater(float(a @ b), .9999)
 
     def test_requested_order(self):
         self.assertTrue(self.check_sequence(POSES))

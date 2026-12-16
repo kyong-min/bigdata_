@@ -8,3 +8,4 @@ __pycache__/
 /output/
 /lib/*.jar
 /fracs/face_landmarker.task
+/fracs/*.onnx

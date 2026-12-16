@@ -55,10 +55,9 @@ def evaluate(root, live=False):
             _, image = unique_image(auth.face_store.decrypt(path), seen)
         else:
             _, image = read_unique(path, seen)
-        references[path.stem] = auth.load_face_vector(image)
+        references[path.stem] = auth.identity.reference(image)
     if len(references) < 2 or {p.name for p in probes.iterdir() if p.is_dir()} != set(references):
         raise ValueError("Need matching probe folders for at least two distinct people.")
-    detector = auth.load_face_detector()
     trials = rejected = false_accepts = failed_checks = 0
     for owner in references:
         folder = probes / owner
@@ -86,7 +85,7 @@ def evaluate(root, live=False):
                 packet.seek(0)
 
                 def collect(frame, landmarks):
-                    vector = auth.candidate_vector(detector, frame, landmarks)
+                    vector = auth.identity.feature(frame, landmarks)
                     if vector is None:
                         return False
                     vectors.append(vector)
@@ -95,7 +94,7 @@ def evaluate(root, live=False):
                 if not liveness.verify(packet, poses, auth.read_capture, collect):
                     vectors.clear()
             else:
-                vector = auth.candidate_vector(detector, read_unique(path, seen)[1])
+                vector = auth.identity.feature(read_unique(path, seen)[1])
                 if vector is not None:
                     vectors.append(vector)
             failed_checks += int(not vectors)

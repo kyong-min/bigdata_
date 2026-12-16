@@ -53,6 +53,7 @@ public class ClientMain {
         }
 
         showMessage("정면을 보고 안내에 따라 표정을 유지하세요. 안내가 바뀔 때마다 자동 촬영합니다.");
+        long started = System.nanoTime();
         String token;
         byte[] image;
         try {
@@ -81,7 +82,12 @@ public class ClientMain {
             return;
         }
         try {
+            long submitted = System.nanoTime();
             boolean authenticated = authService.verifyChallenge(token, image);
+            long finished = System.nanoTime();
+            LOGGER.info("Authentication timing (ms) captureAndSetup=" + (submitted - started) / 1_000_000
+                    + " serverRoundTrip=" + (finished - submitted) / 1_000_000
+                    + " total=" + (finished - started) / 1_000_000);
             showMessage(authenticated ? "인증 성공! 출입이 허용되었습니다." : "인증 실패! 출입이 거부되었습니다.");
         } catch (RemoteException e) {
             LOGGER.log(Level.WARNING, "인증 서버가 요청을 완료하지 못했습니다.", e);

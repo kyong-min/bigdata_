@@ -3,10 +3,10 @@ import sys
 import cv2
 
 if __package__:
-    from . import face_store
+    from . import face_store, identity
     from .face_common import ASSET_DIR, FACE_SIZE, detect_faces, is_valid_employee_id, load_face_detector
 else:
-    import face_store
+    import face_store, identity
     from face_common import ASSET_DIR, FACE_SIZE, detect_faces, is_valid_employee_id, load_face_detector
 
 
@@ -16,6 +16,7 @@ def save_reference(path, face):
     if not encoded:
         raise OSError("얼굴 이미지를 인코딩할 수 없습니다.")
 
+    identity.reference(cv2.imdecode(jpeg, cv2.IMREAD_COLOR))
     face_store.store(path, jpeg.tobytes())
 
 

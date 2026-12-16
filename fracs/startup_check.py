@@ -16,12 +16,12 @@ def verify():
     except (ValueError, OSError):
         return 11
     try:
-        auth_face.load_face_detector()
+        auth_face.identity.self_test()
         with liveness.open_model() as model:
             image = liveness.mp.Image(image_format=liveness.mp.ImageFormat.SRGB,
                                       data=np.zeros((160, 160, 3), dtype=np.uint8))
             model.detect(image)
-    except (RuntimeError, ValueError, OSError, cv2.error):
+    except (RuntimeError, ValueError, OSError, AttributeError, cv2.error):
         return 12
     try:
         folder = face_store.DATASET

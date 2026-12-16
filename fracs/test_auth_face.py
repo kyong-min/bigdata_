@@ -10,9 +10,10 @@ from unittest.mock import patch
 import numpy as np
 
 if __package__:
-    from . import auth_face, face_test, save_face
+    from . import auth_face, face_test, save_face, legacy_pixels
 else:
     import auth_face
+    import legacy_pixels
     import face_test
     import save_face
 
@@ -57,24 +58,24 @@ class TestLoadFaceVector(unittest.TestCase):
 
     def test_output_shape(self):
         dummy_bgr = np.zeros((100, 100, 3), dtype=np.uint8)
-        vec = auth_face.load_face_vector(dummy_bgr)
+        vec = legacy_pixels.load_face_vector(dummy_bgr)
         self.assertEqual(vec.shape, (200 * 200,))
 
     def test_output_dtype_is_float(self):
         dummy_bgr = np.zeros((50, 50, 3), dtype=np.uint8)
-        vec = auth_face.load_face_vector(dummy_bgr)
+        vec = legacy_pixels.load_face_vector(dummy_bgr)
         self.assertTrue(vec.dtype in (float, "float64"))
 
     def test_uniform_vectors_do_not_match(self):
-        dark = auth_face.load_face_vector(np.full((20, 20, 3), 10, dtype=np.uint8))
-        bright = auth_face.load_face_vector(np.full((20, 20, 3), 245, dtype=np.uint8))
+        dark = legacy_pixels.load_face_vector(np.full((20, 20, 3), 10, dtype=np.uint8))
+        bright = legacy_pixels.load_face_vector(np.full((20, 20, 3), 245, dtype=np.uint8))
         self.assertEqual(auth_face.cosine_similarity(dark, bright), 0.0)
 
     def test_centered_similarity_distinguishes_opposite_patterns(self):
         pattern = np.zeros((200, 200, 3), dtype=np.uint8)
         pattern[:, :100] = 220
-        vector = auth_face.load_face_vector(pattern)
-        inverted = auth_face.load_face_vector(255 - pattern)
+        vector = legacy_pixels.load_face_vector(pattern)
+        inverted = legacy_pixels.load_face_vector(255 - pattern)
         self.assertAlmostEqual(auth_face.cosine_similarity(vector, vector), 1.0)
         self.assertAlmostEqual(auth_face.cosine_similarity(vector, inverted), -1.0)
 
@@ -88,6 +89,7 @@ class EncryptedFixture(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, FACE_KEY_FILE=str(self.key)))
         self.enterContext(patch.object(auth_face.face_store, "DATASET", Path(temporary.name)))
         auth_face.face_store.init_key()
+        self.enterContext(patch.object(auth_face.identity, "reference", return_value=np.ones(128)))
 
 
 class TestMatchesFace(EncryptedFixture):
@@ -105,10 +107,14 @@ class TestMatchesFace(EncryptedFixture):
         self.image = np.zeros((200, 200, 3), dtype=np.uint8)
         save_face.save_reference(dataset / "emp01.face", self.image)
         self.imread = fixtures.enter_context(patch("cv2.imread", return_value=self.image))
-        cascade = fixtures.enter_context(patch("cv2.CascadeClassifier"))
-        self.detector = cascade.return_value
-        self.detector.empty.return_value = False
-        self.detector.detectMultiScale.return_value = [(0, 0, 200, 200)]
+        models = fixtures.enter_context(patch.object(auth_face.identity, "models"))
+        from unittest.mock import MagicMock
+        self.detector = MagicMock()
+        recognizer = MagicMock()
+        recognizer.alignCrop.return_value = np.zeros((112,112,3),np.uint8)
+        recognizer.feature.return_value = np.ones((1,128))
+        models.return_value = (self.detector, recognizer)
+        self.detector.detect.return_value = (1, np.ones((1,15))*80)
 
     def test_capture_pipe(self):
         import cv2
@@ -123,20 +129,20 @@ class TestMatchesFace(EncryptedFixture):
         self.assertFalse(auth_face.matches_face("/img.jpg", "emp01"))
 
     def test_multiple_faces_detected_returns_false(self):
-        self.detector.detectMultiScale.return_value = [(10, 10, 50, 50), (100, 100, 50, 50)]
+        self.detector.detect.return_value = (1, np.ones((2,15))*80)
         self.assertFalse(auth_face.matches_face("/img.jpg", "emp01"))
 
     def test_zero_faces_detected_returns_false(self):
-        self.detector.detectMultiScale.return_value = []
+        self.detector.detect.return_value = (1, None)
         self.assertFalse(auth_face.matches_face("/img.jpg", "emp01"))
 
-    def test_broken_cascade_raises_value_error(self):
-        self.detector.empty.return_value = True
+    def test_broken_model_raises_value_error(self):
+        self.detector.detect.side_effect = ValueError
         with self.assertRaises(ValueError):
             auth_face.matches_face("/img.jpg", "emp01")
 
     def test_exact_similarity_threshold_boundary(self):
-        with patch.object(auth_face, "cosine_similarity", return_value=0.75):
+        with patch.object(auth_face, "cosine_similarity", return_value=auth_face.MATCH_THRESHOLD):
             self.assertFalse(auth_face.matches_face("/img.jpg", "emp01"))
 
     def test_above_threshold_returns_true(self):
