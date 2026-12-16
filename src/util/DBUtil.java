@@ -17,6 +17,12 @@ public final class DBUtil implements AutoCloseable {
     public static final int QUERY_TIMEOUT_SECONDS = 5;
 
     private String oneTimePassword;
+    private String username = System.getenv().getOrDefault("EMPLOYEE_DB_USER", "project_user");
+
+    public DBUtil(String username, String password) {
+        this.username = username;
+        this.oneTimePassword = password;
+    }
 
     public DBUtil() {}
 
@@ -61,7 +67,7 @@ public final class DBUtil implements AutoCloseable {
             HikariConfig config = new HikariConfig();
             config.setPoolName("employee-access");
             config.setJdbcUrl(System.getenv().getOrDefault("EMPLOYEE_DB_URL", DEFAULT_URL));
-            config.setUsername(System.getenv().getOrDefault("EMPLOYEE_DB_USER", "project_user"));
+            config.setUsername(username);
             config.setPassword(password);
             config.setMaximumPoolSize(4);
             config.setMinimumIdle(0);

@@ -50,6 +50,7 @@ public class ServerMain {
             var stub = UnicastRemoteObject.exportObject(
                     authService, 0, clientSockets, LOOPBACK_SOCKETS, AuthServiceImpl::filterInput);
             registry.rebind(AuthService.BINDING, stub);
+            server.cleanup.start(database);
             LOGGER.info("Server is ready");
             return server;
         } catch (RemoteException | RuntimeException e) {
@@ -62,6 +63,7 @@ public class ServerMain {
         private final Registry registry;
         private final AuthService service;
         private final DBUtil database;
+        private final RetiredFaces cleanup = new RetiredFaces();
 
         private RunningServer(Registry registry, AuthService service, DBUtil database) {
             this.registry = registry;
@@ -71,6 +73,7 @@ public class ServerMain {
 
         @Override
         public void close() {
+            cleanup.close();
             unexport(registry);
             unexport(service);
             database.close();

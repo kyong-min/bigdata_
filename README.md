@@ -114,7 +114,7 @@ flowchart TD
 
    Download the [Google Face Landmarker model](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) to `fracs/face_landmarker.task` on the server. This binary is excluded from Git. The matcher verifies its SHA-256 before use. Run `python -m unittest fracs.test_auth_face fracs.test_liveness` with the configured interpreter to check the installation and warm up library caches.
 
-5. Configure the enrollment group, then provision the key (see below). Restrict dataset writes to enrollment administrators and give the matcher read-only access. Existing files are never overwritten by the enrollment tool. For re-enrollment, verify identity independently, suspend access and have an administrator retire the previous reference first. Use a filesystem supporting hard links.
+5. Configure the enrollment group, then provision the key (see below). Limit enrollment to administrators and grant the server permission to read and delete retired files. Existing files are never overwritten by the enrollment tool. For re-enrollment, verify identity independently, suspend access and have an administrator retire the previous reference first. Use a filesystem supporting hard links.
    Run `python fracs/save_face.py <employee_id>` to enroll from a webcam, after provisioning the key as described below. Use the exact ID stored in `employinfo`. IDs can contain up to 20 ASCII letters, digits, underscores, and hyphens. Reference images and generated captures are excluded from Git. The standalone `fracs/face_test.py` script previews webcam detection and exits when you press `q`.
 
 ## 재직 상태와 출입 권한 관리
@@ -131,6 +131,7 @@ MySQL 8.0.29 이상에서 mysql 클라이언트로 실행합니다. 새 DB에는
 USE employee_access_db;
 GRANT SELECT ON employee_access_db.employee_access TO 'project_user'@'localhost';
 GRANT EXECUTE ON PROCEDURE employee_access_db.manage_employee_access TO 'access_admin'@'localhost';
+GRANT SELECT (emp_id, name, department) ON employee_access_db.employinfo TO 'access_admin'@'localhost';
 GRANT SELECT ON employee_access_db.employee_access TO 'access_admin'@'localhost';
 GRANT SELECT ON employee_access_db.employee_access_history TO 'access_admin'@'localhost';
 ```
@@ -162,7 +163,21 @@ SELECT * FROM employee_access_history WHERE emp_id='demo01' ORDER BY change_id D
 | 복직 | `CALL manage_employee_access('demo01','ACTIVE','복직 확인');` 이후 ALLOW 별도 실행 |
 | 퇴사 | `CALL manage_employee_access('demo01','RESIGNED','퇴사 발령');` 해당 사번 재활성화 차단 |
 
-퇴사자의 얼굴 데이터는 자동 삭제되지 않습니다. 보관 정책에 따라 따로 폐기하고 재입사 시 새 사번으로 등록합니다. 날짜에 따른 자동 전환은 없으며 관리자가 발령 시점에 처리합니다.
+### 관리자 화면
+
+Eclipse에서 `admin.AccessAdmin`을 Java Application으로 실행합니다. 서버와 같은 `EMPLOYEE_DB_URL`을 설정하고 위 권한을 가진 개인별 MySQL 계정으로 로그인합니다. 비밀번호를 파일에 저장하지 않습니다. 다른 계정으로 로그인하려면 창을 닫고 다시 실행하세요.
+
+1. 사번, 이름 또는 부서를 검색하고 행을 클릭합니다. 열 제목으로 정렬할 수 있습니다.
+2. 변경 사유를 입력하면 가능한 작업만 활성화됩니다. 복직 후에는 출입 허용을 별도로 처리합니다.
+3. 퇴사 처리는 사번 재입력이 필요합니다. 퇴사는 되돌릴 수 없으며 재입사 시 새 사번으로 등록합니다. 처리 중 연결이 끊겼다면 새로고침으로 결과를 먼저 확인합니다.
+
+### 퇴사자 얼굴 파일 자동 폐기
+
+서버 실행 전 DB와 등록 폴더가 같은 환경인지 확인합니다. **서버가 시작되면 기존 퇴사자 파일도 삭제합니다.** 관리 화면과 SQL 모두 퇴사가 커밋되는 순간 출입이 차단됩니다. 서버는 시작 시점과 이후 30초 간격으로 퇴사 및 차단 상태인 사번을 조회해 로컬 `fracs/dataset`의 해당 `.face`, `.jpg`를 삭제합니다. 서버가 꺼져 있으면 다음 기동 시 처리합니다. 점검 전용 `--check`에서는 삭제하지 않습니다.
+
+삭제 실패 시 서버 경고 로그를 확인하세요. 다음 주기에 재시도합니다. 심볼릭 링크는 따라가지 않습니다. 기동 전 등록 파일 검사가 실패하면 원인을 해결해야 자동 폐기가 작동합니다. 서비스 계정에 대상 디렉터리의 파일 삭제 권한이 필요합니다. POSIX에서 디렉터리 쓰기 권한은 파일 생성도 허용하므로 전용 서비스 계정과 접근 제어를 사용합니다. 테스트는 반드시 임시 DB와 격리된 등록 폴더를 함께 사용합니다.
+
+폐기는 파일 시스템의 일반 삭제입니다. 백업, 스냅샷, 별도 검증 데이터, 다른 장비의 사본에는 별도 보관·폐기 정책을 적용합니다. 사원 정보와 출입·변경 이력은 보존합니다.
 
 ## 시작 전 자가진단
 
@@ -241,7 +256,7 @@ This is an experimental expression check. There are only 81 possible action sequ
 - Windows에서는 로컬 보안 그룹 `fracs-enrollers`를 생성하고 등록 도구의 Python 환경에 `python -m pip install pywin32`를 실행합니다.
 - 그룹 변경 후 해당 사용자의 세션을 종료하고 다시 로그인합니다. 특히 권한 회수 시 기존 프로세스와 로그인 세션을 종료합니다. `python fracs/enrollment_access.py`로 계정의 권한을 확인합니다. 그룹이 없거나 확인할 수 없으면 등록, 키 초기화, JPG 이전과 원본 삭제가 차단됩니다. 기존 사진으로 인증하는 서버는 이 그룹에 가입할 필요가 없습니다.
 - `python fracs/save_face.py <사번>` 실행 후 미리보기에서 사번과 얼굴 한 명을 확인합니다. Enter로 해당 프레임을 저장하고 Q 또는 Esc로 취소합니다.
-- OS 계정 자체가 인증 수단입니다. 그룹 검사만으로 파일을 직접 변경하는 행위를 막을 수는 없습니다. 배포 코드와 상위 폴더는 시스템 관리자만 수정하도록 보호합니다. 등록 담당자만 데이터 쓰기를 허용하고 인증 서버에는 읽기 전용으로 배포합니다. POSIX에서 새 파일은 소유자 전용이므로 분리된 서버에서는 배포 시 서비스 계정 전용 읽기 사본과 별도 키를 준비합니다. 키 내용은 등록 환경과 같아야 합니다. 일반 사용자는 키와 등록 폴더에 접근할 수 없도록 설정합니다.
+- OS 계정 자체가 인증 수단입니다. 그룹 검사만으로 파일을 직접 변경하는 행위를 막을 수는 없습니다. 배포 코드와 상위 폴더는 시스템 관리자만 수정하도록 보호합니다. 일반 사용자의 파일 변경을 차단하고 서버 계정에는 등록 자료 조회 및 퇴사 파일 삭제에 필요한 권한만 부여합니다. POSIX에서 새 파일은 소유자 전용이므로 분리된 서버에서는 배포 시 서비스 계정 전용 읽기 사본과 별도 키를 준비합니다. 키 내용은 등록 환경과 같아야 합니다. 일반 사용자는 키와 등록 폴더에 접근할 수 없도록 설정합니다.
 
 ## 등록 사진 암호화 및 키 관리
 
