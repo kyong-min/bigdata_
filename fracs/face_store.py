@@ -13,10 +13,10 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 if __package__:
-    from . import enrollment_access
+    from . import enrollment_access, duplicates, identity
     from .face_common import ASSET_DIR, is_valid_employee_id
 else:
-    import enrollment_access
+    import enrollment_access, duplicates, identity
     from face_common import ASSET_DIR, is_valid_employee_id
 
 MAGIC = b"FRACS01"
@@ -70,11 +70,48 @@ def context(path):
     return MAGIC + path.stem.encode("ascii")
 
 
-def store(path, jpeg):
+def gallery(directory):
+    for path in sorted(directory.iterdir()):
+        if path.suffix.lower() == ".face":
+            yield path.stem, identity.reference(decode(decrypt(path)))
+
+
+def store(path, jpeg, *, interactive=False):
+    enrollment_access.require_admin()
+    with duplicates.exclusive(path.parent):
+        if any(p.suffix.lower() == ".jpg" for p in path.parent.iterdir()):
+            raise ValueError("등록 폴더에 JPG가 남아 있습니다. 이전 검증 후 원본 정리를 완료하세요.")
+        _checked_store(path, jpeg, interactive)
+
+
+def _snapshot(directory):
+    state = {}
+    for p in directory.iterdir():
+        if p.suffix.lower() in (".face", ".jpg"):
+            info = p.lstat()
+            state[p.name] = (info.st_ino, info.st_size, info.st_mtime_ns)
+    return state
+
+
+def _checked_store(path, jpeg, interactive):
     enrollment_access.require_admin()
     aad = context(path)
     if not jpeg.startswith(b"\xff\xd8\xff") or len(jpeg) > LIMIT:
         raise ValueError("Invalid enrollment image.")
+    before = _snapshot(path.parent)
+    if any(name.lower() == path.name.lower() for name in before):
+        raise FileExistsError("이미 등록된 사번입니다.")
+    vector = identity.reference(decode(jpeg))
+    matches = duplicates.compare(vector, gallery(path.parent))
+    if matches:
+        if not interactive:
+            raise PermissionError("동일인 의심 후보가 있어 저장하지 않았습니다.")
+        def read_candidate(employee):
+            enrollment_access.require_admin()
+            return decrypt(path.with_name(employee + ".face"))
+        duplicates.review(path.stem, jpeg, matches, read_candidate)
+        if matches[0].score >= identity.THRESHOLD:
+            raise PermissionError("동일인 의심으로 저장할 수 없습니다.")
     nonce = os.urandom(12)
     sealed = MAGIC + nonce + cipher().encrypt(nonce, jpeg, aad)
     staged = None
@@ -85,6 +122,8 @@ def store(path, jpeg):
             temp.flush()
             os.fsync(temp.fileno())
         enrollment_access.require_admin()
+        if before != _snapshot(path.parent):
+            raise ValueError("등록 자료가 변경되었습니다. 다시 검토하세요.")
         os.link(staged, path)
     finally:
         if staged is not None:
@@ -114,13 +153,18 @@ def migrate(directory, remove=False):
     enrollment_access.require_admin()
     if directory.is_symlink() or not directory.is_dir():
         raise ValueError("Invalid dataset.")
+    with duplicates.exclusive(directory):
+        return _migrate_locked(directory, remove)
+
+
+def _migrate_locked(directory, remove):
     count = 0
     for original in directory.glob("*.jpg"):
         target = original.with_suffix(".face")
         jpeg = read_regular(original, LIMIT)
         decode(jpeg)
         if not target.exists():
-            store(target, jpeg)
+            _checked_store(target, jpeg, interactive=False)
         if not hmac.compare_digest(decrypt(target), jpeg):
             raise ValueError("Existing enrollment differs. Original retained.")
         if remove:

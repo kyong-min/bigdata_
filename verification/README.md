@@ -45,3 +45,22 @@ python -m unittest discover -s fracs -p 'test_*.py'
 | 등록 미리보기 Haar XML | 파일 헤더의 Intel 고지 및 면책문 유지. Intel 명칭을 무단 홍보에 사용하지 않는다. |
 
 [고지문 사본](../licenses/)을 포함한다. 위 라이선스는 상업적 사용을 허용하나 회사 배포 최종 승인을 뜻하지 않는다. 시험 자료의 이용 권한은 모델과 별개다. 외부 재배포, 상업적 추가 활용 전에 자료별 권한을 확인한다. OpenCV 빌드와 기타 전이 의존성, 임직원 생체정보 처리 적법성은 별도 검토 대상이다.
+
+## 동일인 중복 등록 검증
+
+`python fracs/benchmark_duplicates.py output/att_faces.zip`을 두 차례 실행해 같은 결과를 확인했다. ORL 40명의 1번 사진으로 비교 목록을 구성하고, 2~10번도 등록용과 동일하게 200×200 JPEG로 변환했다. 인증용 단일 비교 실험과 전처리가 다르다.
+
+| 신규 등록 시나리오 | 차단 | 검토 | 후보 없음 |
+|---|---:|---:|---:|
+| 본인이 이미 등록된 360건 | 353 | 5 | 2 |
+| 같은 360건에서 본인 제외, 나머지 39명과 비교 | 0 | 9 | 351 |
+
+동일인 후보를 찾은 358건 모두 해당 인물이 첫 번째 후보였다. 이 수치는 관리자 검토 이전의 후보 탐지율이며 최종 차단율이 아니다. 두 번째 실험의 다른 사람 검토 비율은 2.50%다. 같은 공개 자료의 반복 측정이며 실제 사원과 더 큰 비교 목록에서는 오탐과 누락이 달라질 수 있다.
+
+Swing 버튼 자동 검증은 프로젝트 루트에서 다음과 같이 실행한다. 테스트는 합성 이미지를 사용하며 사진을 등록하지 않는다.
+
+```sh
+mkdir -p output/review-test
+javac -encoding UTF-8 -d output/review-test fracs/DuplicateReview.java fracs/DuplicateReviewTest.java
+java -cp output/review-test DuplicateReviewTest
+```
