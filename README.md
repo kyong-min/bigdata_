@@ -94,7 +94,8 @@ flowchart TD
 
    | Variable | Value |
    | --- | --- |
-   | `EMPLOYEE_DB_PASSWORD` | Required local database password |
+   | `EMPLOYEE_DB_PASSWORD` | Service password when no file or prompt is used |
+   | `EMPLOYEE_DB_PASSWORD_FILE` | Absolute path to a UTF-8 password file outside the repository. On POSIX, restrict access to the owner (0600 or 0400). |
    | `EMPLOYEE_DB_USER` | Defaults to `project_user` |
    | `EMPLOYEE_DB_URL` | Defaults to `jdbc:mysql://localhost:3306/employee_access_db`. JDBC connect and socket timeouts default to 5 seconds. |
    | `FACE_PYTHON` | Path to the Python executable used by the server. Defaults to the project `.venv` interpreter, then `python` on `PATH`. |
@@ -113,6 +114,24 @@ flowchart TD
 
 5. Configure the enrollment group, then provision the key (see below). Restrict dataset writes to enrollment administrators and give the matcher read-only access. Existing files are never overwritten by the enrollment tool. For re-enrollment, verify identity independently, suspend access and have an administrator retire the previous reference first. Use a filesystem supporting hard links.
    Run `python fracs/save_face.py <employee_id>` to enroll from a webcam, after provisioning the key as described below. Use the exact ID stored in `employinfo`. IDs can contain up to 20 ASCII letters, digits, underscores, and hyphens. Reference images and generated captures are excluded from Git. The standalone `fracs/face_test.py` script previews webcam detection and exits when you press `q`.
+
+## 시작 전 자가진단
+
+프로젝트 루트에서 실행합니다. Eclipse에서 메인 클래스는 `server.ServerMain`이며 아래 옵션을 Program arguments에 입력합니다.
+
+| 실행 옵션 | 동작 |
+| --- | --- |
+| `--check --prompt` | 서비스 계정 암호를 창에서 한 번 입력해 점검하고 종료 |
+| `--check` | 설정된 계정으로 점검하고 종료 |
+| `--prompt` | 암호 입력 후 점검을 통과하면 서버 시작 |
+| 옵션 없음 | 설정된 계정으로 점검을 통과하면 서버 시작 |
+
+일회 입력, 비밀번호 파일, 환경변수 순으로 사용합니다. 파일을 지정한 경우 읽기 오류가 발생하면 기동을 중단합니다. JDBC 주소에 비밀번호를 넣지 마세요. `util.DBTest`는 DB만 검사합니다. `launcher.SystemLauncher`도 인증 서버 시작 전에 자동 검사합니다.
+
+- DB는 서비스 계정으로 연결하고 쓰기 가능 여부, 필수 테이블과 열, InnoDB 사용 여부를 확인합니다. 일반 EXPLAIN으로 SQL 권한을 검사하며 출입 기록이나 잠금 정보를 생성하지 않습니다. 실제 커밋 성공을 보장하지는 않습니다.
+- 1045는 계정·비밀번호·접속 호스트, 1142/1143은 권한, 1146/1054는 테이블·열 설정을 점검합니다. 서버에는 서비스 계정을 사용합니다.
+- Python은 암호화 키 접근, 검출기 로딩, 생체 감지 모델 추론, 등록 파일 복호화를 검사합니다. 등록 자료가 없으면 경고하고 계속합니다. 이 경우 키가 기존 자료와 일치하는지는 확인할 수 없습니다. 모델 오류, 키 오류, 손상된 등록 파일, 45초 시간 초과 시 서버가 시작되지 않습니다.
+- 점검 전용 모드에서는 포트와 웹캠을 열지 않습니다. 실제 서버 실행 시 포트 사용 중 오류가 발생할 수 있습니다.
 
 ## Run the demo
 
@@ -155,7 +174,7 @@ LIMIT 50;
 
 The RMI interface exposes face authentication only. Read access history through an authorized MySQL account. Requests for the same registered employee are processed one at a time, using the canonical employee ID returned by MySQL for the five-failure lockout. Five failures within any ten-minute window lock that ID for five minutes across server restarts using MySQL time. The service rejects non-JPEG input and JPEGs over 4096 pixels on either axis. The RMI object filter caps image arrays at 5 MiB during unmarshalling.
 
-Run `test.AuthInputValidationTest` as a Java application with TCP port 1099 free and `EMPLOYEE_DB_PASSWORD` unset. It uses synthetic images, a local RMI instance, and a controlled clock to verify lockout expiry. It does not need MySQL, OpenCV or enrolled faces.
+Without DB credentials, `test.AuthInputValidationTest` checks startup refusal only. For the full RMI suite use a disposable MySQL schema with the project tables, `EMPLOYEE_DB_URL=jdbc:mysql://127.0.0.1:<port>/auth_lockout_test`, service credentials, a configured matcher and TCP port 1099 free.
 
 The matcher uses mean-centered cosine similarity to avoid matching uniform images by brightness. The 0.75 decision threshold has not been calibrated on a representative dataset. Expression thresholds are also uncalibrated.
 

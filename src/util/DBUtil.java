@@ -3,6 +3,11 @@ package util;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.LinkOption;
+import java.nio.file.attribute.PosixFileAttributeView;
 import java.sql.Connection;
 import java.sql.SQLException;
 
@@ -10,6 +15,31 @@ import java.sql.SQLException;
 public final class DBUtil implements AutoCloseable {
     private static final String DEFAULT_URL = "jdbc:mysql://localhost:3306/employee_access_db";
     public static final int QUERY_TIMEOUT_SECONDS = 5;
+
+    private String oneTimePassword;
+
+    public DBUtil() {}
+
+    public DBUtil(String oneTimePassword) {
+        this.oneTimePassword = oneTimePassword;
+    }
+
+    private String password() throws SQLException {
+        if (oneTimePassword != null) return oneTimePassword;
+        String file = System.getenv("EMPLOYEE_DB_PASSWORD_FILE");
+        if (file == null) return System.getenv("EMPLOYEE_DB_PASSWORD");
+        try {
+            var path = Path.of(file);
+            if (!path.isAbsolute() || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
+                    || Files.size(path) > 4096) throw new IOException();
+            if (Files.getFileAttributeView(path, PosixFileAttributeView.class) != null
+                    && Files.getPosixFilePermissions(path).stream()
+                    .anyMatch(p -> !p.name().startsWith("OWNER_"))) throw new IOException();
+            return Files.readString(path).replaceFirst("\\r?\\n\\z", "");
+        } catch (IOException | IllegalArgumentException error) {
+            throw new SQLException("Invalid secret file", "CFG02");
+        }
+    }
 
     private HikariDataSource pool;
     private boolean closed;
@@ -23,9 +53,9 @@ public final class DBUtil implements AutoCloseable {
             throw new SQLException("The database pool has been closed.");
         }
         if (pool == null) {
-            String password = System.getenv("EMPLOYEE_DB_PASSWORD");
+            String password = password();
             if (password == null || password.isBlank()) {
-                throw new SQLException("Set EMPLOYEE_DB_PASSWORD before connecting to MySQL.");
+                throw new SQLException("Missing password", "CFG01");
             }
 
             HikariConfig config = new HikariConfig();
@@ -43,6 +73,7 @@ public final class DBUtil implements AutoCloseable {
             config.addDataSourceProperty("socketTimeout", "5000");
             try {
                 pool = new HikariDataSource(config);
+                oneTimePassword = null;
             } catch (RuntimeException e) {
                 throw new SQLException("Unable to configure the database pool.", e);
             }
@@ -53,6 +84,7 @@ public final class DBUtil implements AutoCloseable {
     @Override
     public synchronized void close() {
         closed = true;
+        oneTimePassword = null;
         if (pool != null) {
             pool.close();
             pool = null;

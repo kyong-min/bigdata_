@@ -31,6 +31,19 @@ public class AuthInputValidationTest {
     }
 
     public static void main(String[] args) throws Exception {
+        if (System.getenv("EMPLOYEE_DB_PASSWORD") == null && System.getenv("EMPLOYEE_DB_PASSWORD_FILE") == null) {
+            try (var unexpected = ServerMain.start()) {
+                throw new AssertionError("Started without DB configuration");
+            } catch (IllegalStateException expected) {
+                if (!expected.getMessage().contains("DB 비밀번호")) throw expected;
+                System.out.println("PASS startup refused without DB credentials");
+                return;
+            }
+        }
+        if (!System.getenv().getOrDefault("EMPLOYEE_DB_URL", "").matches(
+                "jdbc:mysql://127[.]0[.]0[.]1:[0-9]+/auth_lockout_test")) {
+            throw new IllegalArgumentException("Use isolated auth_lockout_test database.");
+        }
         var server = ServerMain.start();
         try (server) {
             AuthService remote = (AuthService) LocateRegistry.getRegistry(
@@ -94,14 +107,8 @@ public class AuthInputValidationTest {
                         && !LockoutManager.EMPTY.isLocked(5)
                         && state.afterAttempt(5, true).equals(LockoutManager.EMPTY);
             });
-            check("10 a valid local request fails closed without a DB", () -> {
-                try {
-                    remote.verifyChallenge(remote.beginChallenge("emp01"), packet(jpeg));
-                    return false;
-                } catch (RemoteException e) {
-                    return e.getMessage().contains("Face verification or access recording failed.");
-                }
-            });
+            check("10 valid packet for unknown employee is rejected", () ->
+                    !remote.verifyChallenge(remote.beginChallenge("unknownProbe"), packet(jpeg)));
         }
         check("11 server can stop and restart on the same port", () -> {
             var restarted = ServerMain.start();

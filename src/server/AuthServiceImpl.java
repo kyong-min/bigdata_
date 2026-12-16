@@ -28,7 +28,7 @@ final class AuthServiceImpl implements AuthService {
     private final AccessRepository repository;
     private final Semaphore matchSlots = new Semaphore(4);
     private final Set<String> activeEmployees = ConcurrentHashMap.newKeySet();
-    private final String python = pythonExecutable();
+
 
     private static String pythonExecutable() {
         String configured = System.getenv("FACE_PYTHON");
@@ -37,7 +37,7 @@ final class AuthServiceImpl implements AuthService {
         return java.nio.file.Files.isExecutable(local) ? local.toAbsolutePath().toString() : "python";
     }
 
-    private final Path script = Path.of("fracs", "auth_face.py").toAbsolutePath();
+
 
     AuthServiceImpl(AccessRepository repository) {
         this.repository = repository;
@@ -140,13 +140,19 @@ final class AuthServiceImpl implements AuthService {
         }
     }
 
-    private boolean matchFace(String employeeId, byte[] faceImage, String poses)
-            throws IOException, InterruptedException {
-        ProcessBuilder matcher = new ProcessBuilder(python, script.toString(), "--live", employeeId, poses)
+    static ProcessBuilder pythonProcess(String script, String... args) {
+        var matcher = new ProcessBuilder(pythonExecutable(), Path.of("fracs", script).toAbsolutePath().toString())
                 .redirectError(ProcessBuilder.Redirect.DISCARD);
-        matcher.environment().keySet().removeIf(key -> key.startsWith("EMPLOYEE_DB_"));
+        matcher.command().addAll(java.util.List.of(args));
+        matcher.environment().keySet().removeIf(key -> key.startsWith("EMPLOYEE_DB_") || key.equals("MYSQL_PWD"));
         matcher.environment().put("OPENCV_IO_MAX_IMAGE_WIDTH", Integer.toString(MAX_IMAGE_DIMENSION));
         matcher.environment().put("OPENCV_IO_MAX_IMAGE_HEIGHT", Integer.toString(MAX_IMAGE_DIMENSION));
+        return matcher;
+    }
+
+    private boolean matchFace(String employeeId, byte[] faceImage, String poses)
+            throws IOException, InterruptedException {
+        ProcessBuilder matcher = pythonProcess("auth_face.py", "--live", employeeId, poses);
         Process process = matcher.start();
         try {
             // Include pipe I/O in the deadline, even if the child never reads stdin.
