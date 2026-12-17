@@ -9,11 +9,16 @@
 ## 설치
 
 1. 기존 DB는 사원 상태 관리 적용 후 배포 계정으로 [upgrade_face_registry.sql](upgrade_face_registry.sql)을 한 번 실행한다. 새 DB는 전체 초기화 스크립트에 포함되어 있다. MySQL 8.0.29 이상과 InnoDB를 사용한다. 기존 테이블과 사번 열의 정렬 규칙을 확인한다. 트리거 생성 계정은 운영 중에도 유지한다. 다중 쓰기 서버와 지점별 독립 DB는 지원하지 않는다.
+신규·기존 DB 모두 위 단계 후 **[upgrade_enrollment.sql](upgrade_enrollment.sql)을 추가 실행**한다. 미적용 시 이력 저장과 새 백업이 실패한다. 기존 등록은 소급해 생체 검증 완료로 간주하지 않는다.
+
 2. 신뢰할 수 있는 단말에서 개인별 등록 계정을 만들고 지점 코드를 연결한다. 예시는 미리 생성된 계정을 사용한다. 계정명은 호스트 간에도 유일하게 지정하고 @를 포함하지 않는다. 지점 코드는 영문, 숫자, 밑줄, 하이픈 1~20자로 지정한다. 원격 계정은 DB에서도 REQUIRE SSL로 제한한다.
 
 ```sql
 USE employee_access_db;
 INSERT INTO face_registrar(login_name, branch) VALUES ('enroll_kim','SEOUL');
+GRANT SELECT(emp_id,name,department) ON employee_access_db.employinfo TO 'enroll_kim'@'localhost';
+GRANT SELECT(emp_id,employment_status) ON employee_access_db.employee_access TO 'enroll_kim'@'localhost';
+GRANT SELECT(enrollment_id) ON employee_access_db.face_enrollment_history TO 'enroll_kim'@'localhost';
 GRANT SELECT ON employee_access_db.face_registrar TO 'enroll_kim'@'localhost';
 GRANT SELECT, INSERT ON employee_access_db.face_registry TO 'enroll_kim'@'localhost';
 GRANT SELECT (enrollment_id) ON employee_access_db.face_review_history TO 'enroll_kim'@'localhost';
@@ -34,6 +39,12 @@ GRANT SELECT ON employee_access_db.face_review_history TO 'access_admin'@'localh
 | FACE_REGISTRY_KEY_FILE | 지점 간 공통인 32바이트 무작위 중앙 키 파일 절대경로 |
 
 키와 암호 파일은 저장소 외부에 두고 POSIX 0600 또는 0400, Windows는 개인 전용 ACL을 사용한다. 중앙 키는 기존 지점별 FACE_KEY_FILE과 분리한다. 비밀 관리 시스템에서 한 번 생성해 승인된 단말에만 제공하고 안전하게 백업한다. 단말마다 별도 중앙 키를 생성하면 비교할 수 없다. 중앙 키를 인증 서버나 GUI 실행 계정에 배포하지 않는다.
+
+## 최초 등록과 이관 구분
+
+- 신규 등록은 무작위 표정 4회와 중립 5회로 진행한다. 얼굴 폭·높이 120픽셀 이상, 기울기와 코 위치, 밝기, 극단 노출 비율, 선명도를 검사한다. 시범 기준이며 마스크 등 가림은 담당자가 직접 확인한다. 사원증은 촬영·저장하지 않는다.
+- 성공한 등록은 face_enrollment_history에 사번, 지점, 계정, 등록 UUID, 시각, 방식이 남는다. LIVE_9_BADGE는 신뢰 단말 앱의 확인 결과다. DB 세션 변수는 독립적인 생체 증명이 아니므로 직접 SQL을 실행할 수 있는 계정이나 변조된 단말을 신뢰할 수 없는 환경에서는 중앙 서비스 분리 전 배포하지 않는다.
+- sync 및 migrate로 미등록 사진을 가져오려면 DB 관리자가 승인된 이관 계정을 face_importer(login_name)에 한시적으로 추가한다. 완료 직후 해당 행을 삭제한다. 이관 건은 LEGACY_IMPORT로 구분된다. 일반 등록 계정은 이 목록에 넣지 않는다. 복구 후 이관 허용 목록은 비워진다.
 
 ## 전환과 장애 복구
 

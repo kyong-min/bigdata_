@@ -17,8 +17,10 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 BIN = Path('/usr/local/mysql/bin')
 SCHEMA = Path(__file__).resolve().with_name('employee_access_db.sql')
-TABLES = re.findall(r'CREATE TABLE IF NOT EXISTS (\w+)', SCHEMA.read_text())
-MAGIC = b'FRACS-DB1' + hashlib.sha256(SCHEMA.read_bytes()).digest()
+EXTRA = SCHEMA.with_name('upgrade_enrollment.sql').read_bytes()
+TABLES = re.findall(r'CREATE TABLE IF NOT EXISTS (\w+)', SCHEMA.read_text() + EXTRA.decode())
+LEGACY = b'FRACS-DB1' + hashlib.sha256(SCHEMA.read_bytes()).digest()
+MAGIC = b'FRACS-DB2' + hashlib.sha256(SCHEMA.read_bytes()+EXTRA).digest()
 BLOCK = 1024 * 1024
 
 
@@ -43,7 +45,7 @@ def command(tool):
 
 def chunks(stream, key):
     header = stream.read(len(MAGIC) + 16)
-    if len(header) != len(MAGIC) + 16 or not header.startswith(MAGIC):
+    if len(header) != len(MAGIC) + 16 or not header.startswith((MAGIC, LEGACY)):
         raise ValueError('header')
     key = AESGCM(hmac.digest(key, header, 'sha256'))
     index = 0
@@ -112,7 +114,10 @@ def recover(stream, key, target):
            check=True, stderr=sp.DEVNULL)
     # Install triggers only after loading historic rows to avoid replaying approvals.
     base, delimiter, triggers = SCHEMA.read_bytes().rpartition(b'DELIMITER //')
-    if not delimiter or b'CREATE TRIGGER' not in triggers:
+    more, extra_delim, extra_triggers = EXTRA.partition(b'DELIMITER //')
+    base += more
+    triggers += b'\n' + extra_delim + extra_triggers
+    if not extra_delim or not delimiter or b'CREATE TRIGGER' not in triggers:
         raise ValueError('schema')
     with sp.Popen(mysql + [target], stdin=sp.PIPE, stderr=sp.DEVNULL) as proc:
         proc.stdin.write(base + b'\n')
@@ -120,7 +125,8 @@ def recover(stream, key, target):
             proc.stdin.write(data)
         proc.stdin.write(b'\n' + delimiter + triggers + b'\n')
         proc.stdin.write(b'UPDATE employee_access SET access_enabled=0;\n'
-                         b'UPDATE face_registrar SET enabled=0;\n')
+                         b'UPDATE face_registrar SET enabled=0;\n'
+                         b'DELETE FROM face_importer;\n')
         proc.stdin.close()
         if proc.wait():
             raise RuntimeError('restore')

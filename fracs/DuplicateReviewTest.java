@@ -13,7 +13,7 @@ public class DuplicateReviewTest {
         }
     }
 
-    static void test(boolean blocked, boolean approve, byte[] photo) throws Exception {
+    static void test(boolean blocked, boolean approve, boolean enrollment, byte[] photo) throws Exception {
         ByteArrayOutputStream result=new ByteArrayOutputStream();
         PrintStream old=System.out;
         System.setOut(new PrintStream(result));
@@ -24,7 +24,14 @@ public class DuplicateReviewTest {
                 var items=new ArrayList<AbstractButton>();
                 buttons((Container)w,items);
                 try {
-                    if (blocked) {
+                    if (enrollment) {
+                        if (items.size()!=4 || items.get(3).isEnabled()) return;
+                        items.get(0).doClick();
+                        if (items.get(3).isEnabled()) return;
+                        items.get(1).doClick();
+                        if (!items.get(3).isEnabled()) return;
+                        items.get(approve ? 3 : 2).doClick();
+                    } else if (blocked) {
                         if (items.size()!=1) return;
                         items.get(0).doClick();
                     } else {
@@ -40,7 +47,8 @@ public class DuplicateReviewTest {
         timer.setRepeats(false);
         timer.start();
         try {
-            DuplicateReview.show(new String[]{"TEST01","TEST02",blocked?"0.85":"0.46","1","1",blocked?"1":"0"},
+            if (enrollment) EnrollmentReview.show(new String[]{"A","테스트","부서","admin","EAST"},photo);
+            else DuplicateReview.show(new String[]{"TEST01","TEST02",blocked?"0.85":"0.46","1","1",blocked?"1":"0"},
                     photo,photo);
         } finally { System.setOut(old); }
         if (!completed[0] || !result.toString().equals(approve?"APPROVE\n":"")) throw new AssertionError();
@@ -51,11 +59,13 @@ public class DuplicateReviewTest {
         ImageIO.write(new BufferedImage(200,200,BufferedImage.TYPE_INT_RGB),"jpg",buffer);
         SwingUtilities.invokeAndWait(() -> {
             try {
-                test(true,false,buffer.toByteArray());
-                test(false,false,buffer.toByteArray());
-                test(false,true,buffer.toByteArray());
+                test(false,false,true,buffer.toByteArray());
+                test(false,true,true,buffer.toByteArray());
+                test(true,false,false,buffer.toByteArray());
+                test(false,false,false,buffer.toByteArray());
+                test(false,true,false,buffer.toByteArray());
             } catch(Exception e) { throw new RuntimeException(e); }
         });
-        System.out.println("PASS blocked, checkbox, hold, approve");
+        System.out.println("PASS enrollment review, blocked, checkbox, hold, approve");
     }
 }

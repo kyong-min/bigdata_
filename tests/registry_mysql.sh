@@ -18,12 +18,18 @@ USE fracs_registry_test;
 source DB/employee_access_db.sql
 source DB/upgrade_face_registry.sql
 source DB/upgrade_face_registry.sql
+source DB/upgrade_enrollment.sql
+source DB/upgrade_enrollment.sql
+INSERT INTO face_importer VALUES ('west');
 INSERT INTO employinfo(emp_id,name) VALUES ('A','test'),('B','test'),('C','test'),('D','test'),('E','test');
 INSERT INTO employee_access SELECT emp_id,'ACTIVE',0 FROM employinfo;
 ALTER TABLE face_review_history ADD CONSTRAINT simulate_failure CHECK(emp_id <> 'D');
 INSERT INTO face_registrar VALUES ('east','EAST',1),('west','WEST',1);
 CREATE USER 'east'@'127.0.0.1' IDENTIFIED BY '$FACE_REGISTRY_PASSWORD';
 CREATE USER 'west'@'127.0.0.1' IDENTIFIED BY '$FACE_REGISTRY_PASSWORD';
+GRANT SELECT(emp_id,name,department) ON fracs_registry_test.employinfo TO 'east'@'127.0.0.1','west'@'127.0.0.1';
+GRANT SELECT(emp_id,employment_status) ON fracs_registry_test.employee_access TO 'east'@'127.0.0.1','west'@'127.0.0.1';
+GRANT SELECT(enrollment_id) ON fracs_registry_test.face_enrollment_history TO 'east'@'127.0.0.1','west'@'127.0.0.1';
 GRANT SELECT,INSERT ON fracs_registry_test.face_registry TO 'east'@'127.0.0.1','west'@'127.0.0.1';
 GRANT SELECT ON fracs_registry_test.face_registrar TO 'east'@'127.0.0.1','west'@'127.0.0.1';
 GRANT SELECT (enrollment_id) ON fracs_registry_test.face_review_history TO 'east'@'127.0.0.1';
@@ -39,6 +45,6 @@ export EMPLOYEE_DB_URL="jdbc:mysql://127.0.0.1:$port/fracs_registry_test"
 export EMPLOYEE_DB_USER=west
 export EMPLOYEE_DB_PASSWORD="$FACE_REGISTRY_PASSWORD"
 JDK=$(/usr/libexec/java_home -v 24)/bin
-"$JDK/javac" --release 21 -cp 'lib/*' -d "$tmp/classes" src/*/*.java fracs/DuplicateReview*.java
+"$JDK/javac" --release 21 -cp 'lib/*' -d "$tmp/classes" src/*/*.java fracs/DuplicateReview*.java fracs/EnrollmentReview.java
 "$JDK/java" -cp "$tmp/classes:lib/*" admin.ReviewHistoryTest
 "$JDK/java" -cp "$tmp/classes:lib/*" DuplicateReviewTest

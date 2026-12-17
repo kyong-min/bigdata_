@@ -18,6 +18,14 @@ else:
     import save_face
 
 
+def store_fixture(path, face):
+    import cv2
+    ok, data = cv2.imencode(".jpg", cv2.resize(face, (200, 200)))
+    if not ok:
+        raise OSError("fixture")
+    auth_face.face_store.store(path, data.tobytes(), interactive=True)
+
+
 class TestMainArgValidation(unittest.TestCase):
     """main()의 인자 검증 로직 테스트"""
 
@@ -110,7 +118,7 @@ class TestMatchesFace(EncryptedFixture):
 
 
         self.image = np.zeros((200, 200, 3), dtype=np.uint8)
-        save_face.save_reference(dataset / "emp01.face", self.image)
+        store_fixture(dataset / "emp01.face", self.image)
         self.imread = fixtures.enter_context(patch("cv2.imread", return_value=self.image))
         models = fixtures.enter_context(patch.object(auth_face.identity, "models"))
         from unittest.mock import MagicMock
@@ -160,7 +168,7 @@ class TestEnrollment(EncryptedFixture):
     def test_encrypted_roundtrip_and_tampering(self):
         store = auth_face.face_store
         path = self.key.parent / "emp01.face"
-        save_face.save_reference(path, np.zeros((40, 40, 3), np.uint8))
+        store_fixture(path, np.zeros((40, 40, 3), np.uint8))
         blob = path.read_bytes()
         self.assertTrue(blob.startswith(store.MAGIC))
         self.assertEqual(store.decode(store.decrypt(path)).shape, (200, 200, 3))
@@ -199,17 +207,17 @@ class TestEnrollment(EncryptedFixture):
         self.key.unlink()
         path = self.key.parent / "emp01.face"
         with self.assertRaises(ValueError):
-            save_face.save_reference(path, np.zeros((40, 40, 3), np.uint8))
+            store_fixture(path, np.zeros((40, 40, 3), np.uint8))
         self.assertFalse(path.exists())
 
     def test_duplicate_enrollment_preserves_reference(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "emp01.face"
             face = np.zeros((32, 32, 3), dtype=np.uint8)
-            save_face.save_reference(path, face)
+            store_fixture(path, face)
             original = path.read_bytes()
             with self.assertRaises(FileExistsError):
-                save_face.save_reference(path, 255 - face)
+                store_fixture(path, 255 - face)
             self.assertEqual(path.read_bytes(), original)
             self.assertEqual(list(path.parent.iterdir()), [path])
 
@@ -217,21 +225,27 @@ class TestEnrollment(EncryptedFixture):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "emp01.face"
             path.write_bytes(b"old reference")
-            with patch("cv2.resize"), patch("cv2.imencode", return_value=(False, None)):
-                with self.assertRaises(OSError):
-                    save_face.save_reference(path, None)
+            from types import SimpleNamespace
+            with patch("cv2.imencode", return_value=(False, None)):
+                with self.assertRaises(ValueError):
+                    save_face.enrollment.portrait(np.zeros((40,40,3),np.uint8),
+                                                 [SimpleNamespace(x=.5,y=.5)])
             self.assertEqual(path.read_bytes(), b"old reference")
             self.assertEqual(list(path.parent.iterdir()), [path])
 
     def test_multiple_faces_do_not_create_reference(self):
         frame = np.zeros((32, 32, 3), dtype=np.uint8)
-        with patch("cv2.CascadeClassifier") as detector, patch("cv2.VideoCapture") as camera, \
-             patch("cv2.imshow"), patch("cv2.waitKey", return_value=ord("q")), \
-             patch("cv2.destroyAllWindows"), patch.object(save_face, "save_reference") as save:
-            detector.return_value.empty.return_value = False
-            detector.return_value.detectMultiScale.return_value = [(0, 0, 8, 8), (8, 8, 8, 8)]
+        live = save_face.enrollment
+        with (patch.object(save_face.face_store.registry, "session"),
+              patch.object(live.liveness, "open_model") as model,
+              patch("cv2.VideoCapture") as camera, patch("cv2.imshow"),
+              patch("cv2.waitKey", side_effect=[13, ord("q")]),
+              patch("cv2.getWindowProperty",return_value=1),
+              patch.object(live.time,"monotonic",side_effect=[0,0,1,2,3]),
+              patch("cv2.destroyAllWindows"), patch.object(save_face.face_store, "store") as save):
+            model.return_value.__enter__.return_value.detect.return_value.face_landmarks = [[], []]
             camera.return_value.read.return_value = (True, frame)
-            self.assertFalse(save_face.enroll(Path("emp01.jpg")))
+            self.assertFalse(save_face.enroll(Path("emp01.face")))
             save.assert_not_called()
             camera.return_value.release.assert_called_once()
 

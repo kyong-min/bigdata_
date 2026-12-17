@@ -61,6 +61,6 @@ Swing 버튼 자동 검증은 프로젝트 루트에서 다음과 같이 실행�
 
 ```sh
 mkdir -p output/review-test
-javac -encoding UTF-8 -d output/review-test fracs/DuplicateReview.java fracs/DuplicateReviewTest.java
+javac -encoding UTF-8 -d output/review-test fracs/EnrollmentReview.java fracs/DuplicateReview.java fracs/DuplicateReviewTest.java
 java -cp output/review-test DuplicateReviewTest
 ```

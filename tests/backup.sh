@@ -22,8 +22,8 @@ if backup_test restore bad fracs_recovery_test; then exit 1; fi
 if BACKUP_DB=missing_db backup_test backup; then exit 1; fi
 backup_test restore "$file" fracs_recovery_test
 if backup_test restore "$file" fracs_recovery_test; then exit 1; fi
-test "$(query_test fracs_recovery_test -e "SELECT locked_until FROM auth_lockout WHERE emp_id='B'; SELECT SUM(access_enabled) FROM employee_access; SELECT SUM(enabled) FROM face_registrar; SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema=DATABASE(); SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema=DATABASE()")" = "$(printf '123456\n0\n0\n3\n1')"
-for table in face_registry face_review_history employinfo; do
+test "$(query_test fracs_recovery_test -e "SELECT locked_until FROM auth_lockout WHERE emp_id='B'; SELECT SUM(access_enabled) FROM employee_access; SELECT SUM(enabled) FROM face_registrar; SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema=DATABASE(); SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema=DATABASE()")" = "$(printf '123456\n0\n0\n4\n1')"
+for table in face_registry face_enrollment_history face_review_history employinfo; do
   diff <(query_test "$BACKUP_DB" -e "SELECT * FROM $table ORDER BY emp_id") \
        <(query_test fracs_recovery_test -e "SELECT * FROM $table ORDER BY emp_id") >/dev/null
 done

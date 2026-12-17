@@ -45,7 +45,15 @@ def main():
             return cv2.imencode(".jpg",cv2.resize(frame,(200,200)))[1].tobytes()
 
         a=branch("east")
-        store.store(a/"A.face",photo(20))
+        with registry.session() as r:
+            verified = r.employee("A")
+            expect(PermissionError, lambda:r.employee("a"))
+            expect(PermissionError, lambda:r.employee("missing"))
+        expect(RuntimeError, lambda:store.store(a/"A.face",photo(20)))
+        expect(PermissionError, lambda:store.store(a/"A.face",photo(20),confirmed=verified[:-1]+("WEST",)))
+        assert not (a/"A.face").exists()
+        store.store(a/"A.face",photo(20),confirmed=verified)
+        print("PASS HR recheck, restricted import, audit transaction")
         with registry.session() as delayed:
             b=branch("west")
             expect(PermissionError,lambda:store.store(b/"B.face",photo(20,2)))

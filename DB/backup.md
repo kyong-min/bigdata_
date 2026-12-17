@@ -1,6 +1,6 @@
 # 중앙 DB 백업 및 지점 복구
 
-macOS 중앙 MySQL 호스트에서 실행한다. 모든 지점에서 먼저 `.venv/bin/python fracs/face_store.py sync`를 완료한다. 중앙에 없는 지점 파일은 복구할 수 없다. 백업은 InnoDB 8개 업무 테이블의 단일 트랜잭션 데이터이며 MySQL 계정, 권한, 모델 및 키는 제외한다. 백업 중 DDL 변경은 금지한다. 동일 버전 소스와 DB/employee_access_db.sql을 보존한다. 파일의 SHA-256이 달라지면 검증이 거부된다.
+macOS 중앙 MySQL 호스트에서 실행한다. 모든 지점에서 먼저 `.venv/bin/python fracs/face_store.py sync`를 완료한다. 중앙에 없는 지점 파일은 복구할 수 없다. 백업은 upgrade_enrollment.sql 적용 후 InnoDB 10개 업무 테이블의 단일 트랜잭션 데이터이며 MySQL 계정, 권한, 모델 및 키는 제외한다. 백업 중 DDL 변경은 금지한다. 동일 버전 소스와 DB/employee_access_db.sql과 DB/upgrade_enrollment.sql을 보존한다. 스키마 해시가 달라지면 검증이 거부된다. 이전 DB1 형식도 원래 기본 스키마 해시로 읽을 수 있으며 당시 없었던 최초 등록 이력은 비어 있다.
 
 ## 최초 설정
 
