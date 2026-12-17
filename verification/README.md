@@ -23,16 +23,14 @@ Yale 15묶음의 JPEG 해석, MediaPipe 모델 열기와 추론, 9장 특징 비
 
 ## 재현 방법
 
-운영 환경과 분리한 Python 환경에서 기존 패키지와 Pillow를 설치한다. 시험용 자료는 배포하지 않는다.
+현재 Java 검증은 JDK 21 이상과 프로젝트 라이브러리를 사용한다. 영상 검증만 로컬 FFmpeg가 필요하다. 시험용 자료는 배포하지 않는다.
 
 - Olivetti Research Laboratory [ORL](https://www.cl.cam.ac.uk/Research/DTG/attarchive/pub/data/att_faces.zip)을 output/att_faces.zip에 둔다.
 - [Yale 자료가 포함된 저장소](https://codeload.github.com/KarthikSuresh98/Face_Recognition/zip/HEAD)를 output/pilot/yale.zip에 둔다. 시험 ZIP SHA-256은 7b079d5441ec150726b70ccc8a3c6b7b34219e87b2b4ed65533fea2ddc0a3cc2.
 - [합성 인물 클립](https://github.com/hazelwolf/talking-avatars-mlx/blob/HEAD/assets/sample_avatar.mp4)을 output/pilot/avatar.mp4에 둔다. SHA-256은 9829e38aa93dfface99b6b5f9462fbe73e0bf21d4732011dbafc28859fe064f8.
 
 ```sh
-python fracs/benchmark_orl.py output/att_faces.zip
-python fracs/benchmark_conditions.py
-python -m unittest discover -s fracs -p 'test_*.py'
+bash tests/java.sh face.Benchmark face.Conditions
 ```
 
 ## 회사 배포 검토
@@ -42,13 +40,13 @@ python -m unittest discover -s fracs -p 'test_*.py'
 | [YuNet](https://github.com/opencv/opencv_zoo/blob/main/models/face_detection_yunet/LICENSE) | MIT. 배포 시 저작권 및 허가 문구 유지. |
 | [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) | Apache 2.0. 라이선스와 관련 고지 유지, 수정 파일 표시, 해당 NOTICE 포함. |
 | [MediaPipe](https://github.com/google-ai-edge/mediapipe/blob/master/LICENSE) | 코드 Apache 2.0. [BlazeFace](https://storage.googleapis.com/mediapipe-assets/MediaPipe%20BlazeFace%20Model%20Card%20%28Short%20Range%29.pdf), [FaceMesh V2](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Face%20Mesh%20V2.pdf), [Blendshape V2](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Blendshape%20V2.pdf) 모델 카드에도 Apache 2.0 표기. 사용 중인 float16/1 번들의 메타데이터 및 개별 파일과 카드의 정확한 대응과 추가 고지는 배포 전 확인 필요. |
-| 등록 미리보기 Haar XML | 파일 헤더의 Intel 고지 및 면책문 유지. Intel 명칭을 무단 홍보에 사용하지 않는다. |
+
 
 [고지문 사본](../licenses/)을 포함한다. 위 라이선스는 상업적 사용을 허용하나 회사 배포 최종 승인을 뜻하지 않는다. 시험 자료의 이용 권한은 모델과 별개다. 외부 재배포, 상업적 추가 활용 전에 자료별 권한을 확인한다. OpenCV 빌드와 기타 전이 의존성, 임직원 생체정보 처리 적법성은 별도 검토 대상이다.
 
 ## 동일인 중복 등록 검증
 
-`python fracs/benchmark_duplicates.py output/att_faces.zip`을 두 차례 실행해 같은 결과를 확인했다. ORL 40명의 1번 사진으로 비교 목록을 구성하고, 2~10번도 등록용과 동일하게 200×200 JPEG로 변환했다. 인증용 단일 비교 실험과 전처리가 다르다.
+Java 전환 후 `bash tests/java.sh face.Benchmark`로 차단·검토·누락 집계를 다시 확인했다. ORL 40명의 1번 사진으로 비교 목록을 구성하고, 2~10번도 등록용과 동일하게 200×200 JPEG로 변환했다. 인증용 단일 비교 실험과 전처리가 다르다.
 
 | 신규 등록 시나리오 | 차단 | 검토 | 후보 없음 |
 |---|---:|---:|---:|
@@ -60,7 +58,9 @@ python -m unittest discover -s fracs -p 'test_*.py'
 Swing 버튼 자동 검증은 프로젝트 루트에서 다음과 같이 실행한다. 테스트는 합성 이미지를 사용하며 사진을 등록하지 않는다.
 
 ```sh
-mkdir -p output/review-test
-javac -encoding UTF-8 -d output/review-test fracs/EnrollmentReview.java fracs/DuplicateReview.java fracs/DuplicateReviewTest.java
-java -cp output/review-test DuplicateReviewTest
+bash tests/java.sh registration.DuplicateReviewTest
 ```
+
+## Java 전환 후 확인
+
+macOS arm64, JDK 24의 Java 21 호환 빌드, OpenPnP OpenCV 4.9.0-0에서 ORL 본인 355/360, 타인 0/14,040, 중복 차단 353건과 검토 5건을 확인했다. Yale 안경 14/14, 미착용 8/8, 좌우 조명 각 15/15다. 반복 사진과 혼합 정지 사진은 각각 0/15 통과했고 한 합성 클립의 81개 요청은 모두 거부했다. 혼합 정지 사진은 wink를 포함하는 새 조합이다. 기존 results.json과 위 시간 측정은 전환 이전 기록이다.

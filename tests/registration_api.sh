@@ -43,7 +43,6 @@ for name in server client; do
     printf 'subjectAltName=IP:127.0.0.1\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nauthorityKeyIdentifier=keyid:always\nsubjectKeyIdentifier=hash\n' > "$tmp/ext"
     openssl x509 -req -in "$tmp/$name.csr" -CA "$tmp/ca.crt" -CAkey "$tmp/ca.key" -CAcreateserial -days 1 -extfile "$tmp/ext" -out "$tmp/$name.crt" 2>/dev/null
 done
-.venv/bin/python tests/verify_api.py "$tmp"
-.venv/bin/python tests/verify_ops.py "$tmp"
+. tests/java_api.sh
 MYSQL_PWD="$ROOT_TEST_PWD" "$bin/mysql" --no-defaults -uroot -S "$tmp/mysql.sock" fracs_registry_test -N -B -e "SELECT COUNT(*) FROM face_enrollment_history WHERE emp_id='F' AND branch='EAST' AND registered_by LIKE 'api_east@%' AND method='LIVE_9_BADGE'" | grep -qx 1
 )

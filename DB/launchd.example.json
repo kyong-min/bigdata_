@@ -10,8 +10,7 @@
       "REG_STATUS_TOKEN_FILE": "/etc/fracs/api/status.token",
       "REG_API_ACCOUNTS": "/etc/fracs/api/accounts.json",
       "FACE_REGISTRY_HOST": "127.0.0.1",
-      "FACE_REGISTRY_KEY_FILE": "/etc/fracs/api/registry.key",
-      "MPLCONFIGDIR": "/var/db/fracs-api/mpl"
+      "FACE_REGISTRY_KEY_FILE": "/etc/fracs/api/registry.key"
     }
   },
   "monitor": {

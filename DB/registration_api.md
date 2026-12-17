@@ -1,6 +1,6 @@
 # 중앙 등록 API 전환
 
-단말에서 save_face.py가 호출하는 경로는 HTTPS 한 가지다. 서버는 개인 토큰을 서버 전용 MySQL 사용자에 매핑하고 해당 계정의 지점을 사용한다. 단말에 전체 갤러리 조회, SQL 실행, 이관, 복구 API를 제공하지 않는다. 인증용 로컬 파일과 기존 중앙 암호문 형식은 그대로 유지한다.
+단말에서 registration.Enroll이 호출하는 경로는 HTTPS 한 가지다. 서버는 개인 토큰을 서버 전용 MySQL 사용자에 매핑하고 해당 계정의 지점을 사용한다. 단말에 전체 갤러리 조회, SQL 실행, 이관, 복구 API를 제공하지 않는다. 인증용 로컬 파일과 기존 중앙 암호문 형식은 그대로 유지한다.
 
 ## 배포 순서
 
@@ -26,13 +26,14 @@
 | FACE_REGISTRY_HOST / PORT / DB / CA / KEY_FILE | 기존 중앙 설정 유지 | FACE_REGISTRY_ 전체 제거 |
 | FACE_KEY_FILE | 미설정 | 지점 로컬 키 유지 |
 
-서버에 프로젝트의 기존 Python 패키지와 FastAPI, Uvicorn, PyMySQL을 설치한다. 테스트 환경은 FastAPI 0.136.0, Uvicorn 0.44.0이다. 서비스 OS 계정과 단말 등록 담당자는 각각 fracs-enrollers 그룹에 속해야 한다. 서비스는 단일 프로세스로 실행한다.
+서버와 단말에 프로젝트의 Java 라이브러리와 모델을 배치한다. 인증서와 CA는 PEM, 개인 키는 암호 없는 PKCS#8 PEM(BEGIN PRIVATE KEY)을 사용하고 0600으로 보호한다. 서비스 OS 계정과 단말 등록 담당자는 각각 fracs-enrollers 그룹에 속해야 한다. 서비스는 단일 프로세스로 실행한다.
 
 개인 토큰은 보호된 경로에서 한 번 생성하고 SHA-256만 서버에 전달한다. 예시는 기존 파일을 덮어쓰지 않는다.
 
 ```sh
 umask 077
-.venv/bin/python -c 'import os,secrets,hashlib; t=secrets.token_hex(32); open(os.environ["REG_API_TOKEN_FILE"],"x").write(t); print(hashlib.sha256(t.encode()).hexdigest())'
+(set -C; openssl rand -hex 32 > "$REG_API_TOKEN_FILE") &&
+tr -d '\n' < "$REG_API_TOKEN_FILE" | shasum -a 256
 ```
 
 REG_API_ACCOUNTS JSON 예시
@@ -43,7 +44,7 @@ REG_API_ACCOUNTS JSON 예시
 
 각 값의 두 번째 항목은 서버에서만 읽는 MySQL 비밀번호 파일이다. 매 요청마다 매핑을 다시 읽는다. 회수 시 토큰을 제거하고 DB 매핑을 비활성화하며 단말 인증서와 열린 세션도 회수한다. CA 신뢰 설정 변경 후 서비스를 재시작한다.
 
-서버에서 `.venv/bin/python fracs/registration_api.py`, 단말에서 `.venv/bin/python fracs/save_face.py EMP001`을 실행한다. 단말의 DB 설정이 남아 있으면 요청이 거부된다. 이관·감사·복구 도구는 격리된 중앙 유지보수 환경에서만 별도 api_ 계정과 해당 지점의 키 및 암호화 자료를 사용한다.
+서버에서 `./java.sh registration.RegistrationServer`, 단말에서 `./java.sh registration.Enroll EMP001`을 실행한다. 단말의 DB 설정이 남아 있으면 요청이 거부된다. 이관·감사·복구 도구는 격리된 중앙 유지보수 환경에서만 별도 api_ 계정과 해당 지점의 키 및 암호화 자료를 사용한다.
 
 ## 동작과 한계
 

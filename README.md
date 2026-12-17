@@ -1,90 +1,54 @@
-# Employee Face Access Prototype
+# 사원 얼굴 인증과 출입 관리
 
-A Java Swing client requests a one-time expression sequence for an employee ID and submits nine webcam frames to a Java RMI service. The server checks the employee in MySQL, runs the Python face matcher on the submitted image, and writes the verification result to MySQL before returning it to the client.
+Java 21, Swing, RMI, JDBC, MySQL 기반 사내 출입 인증 프로젝트입니다. 인증과 등록, 관리자 화면, 상태 감시, 백업을 Java에서 실행합니다. 카메라와 AI 추론은 OpenCV 및 MediaPipe 네이티브 라이브러리를 사용합니다. 물리적 출입문 제어는 포함하지 않습니다.
 
-Use this repository for local demonstrations with synthetic or consented test data. The matcher uses YuNet and SFace with a MediaPipe expression challenge. It is unsuitable as the sole control for physical access.
+## 실행 환경
 
-## Project layout
+현재 검증 대상은 Apple Silicon macOS입니다. Eclipse에서 기존 프로젝트를 가져오고 JavaSE-21을 지정합니다. 프로젝트 루트를 작업 디렉터리로 사용합니다. JDK 24에서도 `--release 21`로 빌드했습니다. CLI는 macOS의 java_home에서 21 이상을 찾습니다.
 
-| Path | Purpose |
-| --- | --- |
-| `src/client/ClientMain.java` | Webcam capture and authentication dialog |
-| `src/client/RmiClient.java` | Legacy webcam entry point |
-| `src/server/ServerMain.java` | RMI registry and service startup |
-| `src/server/AuthServiceImpl.java` | Employee lookup, subprocess execution, and access logging |
-| `src/launcher/SystemLauncher.java` | Starts the server and Swing client in one JVM |
-| `src/server/AccessRepository.java` | Parameterized employee lookup and audit insert |
-| `src/util/DBUtil.java` | JDBC connection pool |
-| `src/util/DBTest.java` | Database connectivity and employee lookup check |
-| `fracs/` | Python matcher, Haar cascade, and optional webcam scripts |
-| `DB/employee_access_db.sql` | MySQL schema bootstrap |
+| 경로 | 기능 |
+|---|---|
+| src/client, src/server, src/interface_, src/launcher | 웹캠 인증, 로컬 RMI, 잠금과 출입 기록 |
+| src/face | 모델 검증, 얼굴 특징, 생체 감지, 암호화, 오프라인 평가 |
+| src/registration | 상호 TLS API, 등록 단말과 검토 창, 이관·복구 |
+| src/admin, src/ops | 권한 GUI, 상태 점검, 경고, 백업과 launchd 설정 생성 |
+| src/util, DB | 공통 검증과 JDBC, 스키마 및 운영 가이드 |
+| tests/java, tests | Java 테스트 및 격리 MySQL 실행 도구 |
+| fracs | 모델 3개와 지점별 암호화 dataset |
 
-## System architecture
+### 의존성
 
-```mermaid
-flowchart TD
-    subgraph CLIENT["Client (Java)"]
-        CM["ClientMain\nWebcam capture · Swing UI"]
-        RC["RmiClient\nWebcam alias"]
-        SL["SystemLauncher\nCombined startup"]
-    end
+대용량 파일과 JAR는 Git에서 제외합니다. [파일 체크섬](dependencies.sha256)을 기준으로 아래 파일을 준비합니다. 이 작업 공간에는 모두 준비되어 있습니다.
 
-    subgraph RMI["RMI · localhost:1099"]
-        IF["«interface» AuthService\nbeginChallenge / verifyChallenge"]
-    end
+- lib에 MySQL Connector/J 9.3.0, HikariCP 6.3.0, slf4j-api와 slf4j-jdk14 2.0.17, Gson 2.13.1, JNA 5.16.0을 둡니다. OpenPnP OpenCV 4.9.0-0 JAR는 기존 파일명 `opencv-test.jar`를 사용합니다.
+- lib/libmediapipe.dylib는 MediaPipe 1.4.0 macOS arm64 패키지의 `mediapipe/tasks/c/libmediapipe.dylib`입니다. 해당 wheel을 ZIP으로 열어 파일만 추출할 수 있습니다. [Landmarks.java](src/face/Landmarks.java)는 C 구조체 배치가 달라질 수 있어 지정된 바이너리 해시만 허용합니다. 다른 버전이나 OS로 바꿀 때는 ABI와 동작을 다시 검증해야 합니다.
+- fracs에 [YuNet](https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx), [SFace](https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx), [face_landmarker.task](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task)를 둡니다.
 
-    subgraph SERVER["Server · AuthServiceImpl"]
-        V["① Input validation\nID format · JPEG ≤ 5 MiB · dimensions ≤ 4096 × 4096"]
-        SEM["② Semaphore\nmax 4 concurrent · 2s timeout"]
-        FIND["③ findUnlockedEmployee()\nPreparedStatement"]
-        MATCH["④ matchFace()\nstdin → subprocess"]
-        REC["⑤ recordAccess()\nPreparedStatement"]
-    end
-
-    subgraph PY["Python · auth_face.py"]
-        PIPE["MediaPipe expression check + YuNet detection\nSFace aligned embedding\nCosine similarity > 0.50"]
-        DS[("fracs/dataset/{emp_id}.face\nreference image")]
-    end
-
-    subgraph DB["MySQL · employee_access_db"]
-        EI[("employinfo\nemp_id · name · department")]
-        LK[("auth_lockout\nrecent failures · lock deadline")]
-        AL[("accesslog\nemp_id · result · timestamp")]
-    end
-
-    CM -- "challenge + 9 JPEGs" --> IF
-    RC -- "challenge + 9 JPEGs" --> IF
-    SL -. starts .-> CM
-
-    IF --> V --> SEM --> FIND
-    FIND -- "SELECT emp_id" --> EI
-    FIND --> POLICY[("employee_access")]
-    REC -- "recheck before commit" --> POLICY
-    FIND --> LK
-    FIND --> MATCH
-    MATCH -- "python auth_face.py --live emp_id poses" --> PIPE
-    DS -- "load reference" --> PIPE
-    PIPE -- "exit 0=match / exit 3=no match / exit 2=error" --> MATCH
-    MATCH --> REC
-    REC -- "lock and update" --> LK
-    REC -- "INSERT success / fail" --> AL
-    REC -- "boolean" --> IF
-    IF -- "auth result" --> CM
+```sh
+shasum -a 256 -c dependencies.sha256
+./java.sh build
+./java.sh face.Vision
+bash tests/java.sh
 ```
 
-**Authentication flow**
+### 주요 진입점
 
-1. Client obtains a one-time challenge via RMI and captures nine JPEG frames
-2. Server validates the input format and size, then acquires a semaphore slot (max 4 concurrent)
-3. `employinfo` table is queried to confirm the employee exists, is ACTIVE and has an explicit access grant
-4. The server streams the length-prefixed JPEG sequence to `auth_face.py` through stdin
-5. For each frame, the script checks the requested expression with MediaPipe, detects and aligns the face using YuNet landmarks, extracts an SFace embedding, and compares it to the stored reference using cosine similarity
-6. The result is written to `accesslog` and returned to the client as a boolean
+실행 전에 DB·키·인증서 설정을 확인하세요. 운영 폴더에서 테스트 서버를 시작하지 마세요. 퇴사 자료 자동 폐기가 실행됩니다.
 
-## Local setup
+```sh
+./java.sh server.ServerMain --check
+./java.sh launcher.SystemLauncher
+./java.sh admin.AccessAdmin
+./java.sh registration.RegistrationServer
+./java.sh registration.Enroll EMP001
+./java.sh ops.Monitor gui
+```
 
-1. Install JDK 21, Eclipse, MySQL 8, Python, and the OpenCV Java bindings. Import the repository as an existing Eclipse project. Put `mysql-connector-j-9.3.0.jar`, `HikariCP-6.3.0.jar`, `slf4j-api-2.0.17.jar`, and `slf4j-jdk14-2.0.17.jar` in the project’s `lib/` directory. In **Project Properties → Java Build Path**, point the OpenCV entry to your local OpenCV 4.10.0 JAR. Set `-Djava.library.path=<OpenCV native library directory>` in the Swing client's VM arguments. Match the OpenCV JAR and native library to your OS and architecture.
-2. Initialize the schema and add a synthetic test employee. The bootstrap creates missing tables and preserves existing rows.
+등록 서비스와 단말은 서로 다른 계정과 환경에서 실행합니다. [등록 API 설정](DB/registration_api.md), [운영 감시](DB/api_operations.md), [백업과 복구](DB/backup.md)를 참고하세요. 운영 전환 시 예전 예약 작업은 Java 진입점으로 다시 생성해야 합니다.
+
+### 데이터베이스 준비
+
+1. Initialize the schema and add a synthetic test employee. The bootstrap creates missing tables and preserves existing rows.
 
    ```sh
    mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS employee_access_db"
@@ -92,7 +56,7 @@ flowchart TD
    mysql -u root -p employee_access_db -e "INSERT INTO employinfo (emp_id, name) VALUES ('demo01', 'Demo User')"
    ```
 
-3. Give the application account `SELECT` on `employinfo` and `employee_access` and `INSERT` on `accesslog`, plus `SELECT, INSERT, UPDATE` on `auth_lockout`. Configure these environment variables in the Eclipse launch configuration for the server or combined launcher. Use the same DB variables for `util.DBTest`.
+2. Give the application account `SELECT` on `employinfo` and `employee_access` and `INSERT` on `accesslog`, plus `SELECT, INSERT, UPDATE` on `auth_lockout`. Configure these environment variables in the Eclipse launch configuration for the server or combined launcher. Use the same DB variables for `util.DBTest`.
 
    | Variable | Value |
    | --- | --- |
@@ -100,24 +64,6 @@ flowchart TD
    | `EMPLOYEE_DB_PASSWORD_FILE` | Absolute path to a UTF-8 password file outside the repository. On POSIX, restrict access to the owner (0600 or 0400). |
    | `EMPLOYEE_DB_USER` | Defaults to `project_user` |
    | `EMPLOYEE_DB_URL` | Defaults to `jdbc:mysql://localhost:3306/employee_access_db`. JDBC connect and socket timeouts default to 5 seconds. |
-   | `FACE_PYTHON` | Path to the Python executable used by the server. Defaults to the project `.venv` interpreter, then `python` on `PATH`. |
-
-4. Create a Python environment and install the matcher dependencies. Set `FACE_PYTHON` to the full path of that environment's interpreter.
-
-   ```sh
-   python -m venv .venv
-   # Windows PowerShell
-   .\.venv\Scripts\python.exe -m pip install mediapipe==1.4.0 opencv-contrib-python numpy cryptography
-   # macOS or Linux
-   ./.venv/bin/python -m pip install mediapipe==1.4.0 opencv-contrib-python numpy cryptography
-   ```
-
-   Install both OpenCV Zoo files in `fracs/` under their original filenames. [YuNet 2023mar](https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx) and [SFace 2021dec](https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx) are excluded from Git. See `fracs/identity.py` for pinned SHA-256 values. Enrollment preview uses Haar, then requires successful YuNet alignment and SFace extraction from the JPEG before saving. Validate existing encrypted references with `server.ServerMain --check` before deployment. A reference that cannot be aligned must be re-enrolled. There is no fallback to pixel matching.
-
-   Download the [Google Face Landmarker model](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) to `fracs/face_landmarker.task` on the server. This binary is excluded from Git. The matcher verifies its SHA-256 before use. Run `python -m unittest fracs.test_auth_face fracs.test_liveness` with the configured interpreter to check the installation and warm up library caches.
-
-5. Configure the enrollment group, then provision the key (see below). Limit enrollment to administrators and grant the server permission to read and delete retired files. Existing files are never overwritten by the enrollment tool. For re-enrollment, verify identity independently, suspend access and have an administrator retire the previous reference first. Use a filesystem supporting hard links.
-   Run `python fracs/save_face.py <employee_id>` to enroll from a webcam, after provisioning the key as described below. Use the exact ID stored in `employinfo`. IDs can contain up to 20 ASCII letters, digits, underscores, and hyphens. Reference images and generated captures are excluded from Git. The standalone `fracs/face_test.py` script previews webcam detection and exits when you press `q`.
 
 ## 재직 상태와 출입 권한 관리
 
@@ -196,16 +142,16 @@ Eclipse에서 `admin.AccessAdmin`을 Java Application으로 실행합니다. 서
 
 - DB는 서비스 계정으로 연결하고 쓰기 가능 여부, 필수 테이블과 열, InnoDB 사용 여부를 확인합니다. 일반 EXPLAIN으로 SQL 권한을 검사하며 출입 기록이나 잠금 정보를 생성하지 않습니다. 실제 커밋 성공을 보장하지는 않습니다.
 - 1045는 계정·비밀번호·접속 호스트, 1142/1143은 권한, 1146/1054는 테이블·열 설정을 점검합니다. 서버에는 서비스 계정을 사용합니다.
-- Python은 암호화 키 접근, 검출기 로딩, 생체 감지 모델 추론, 등록 파일 복호화를 검사합니다. 등록 자료가 없으면 경고하고 계속합니다. 이 경우 키가 기존 자료와 일치하는지는 확인할 수 없습니다. 모델 오류, 키 오류, 손상된 등록 파일, 45초 시간 초과 시 서버가 시작되지 않습니다.
+- Java 인증 작업은 암호화 키 접근, 검출기 로딩, 생체 감지 모델 추론, 등록 파일 복호화를 검사합니다. 등록 자료가 없으면 경고하고 계속합니다. 이 경우 키가 기존 자료와 일치하는지는 확인할 수 없습니다. 모델 오류, 키 오류, 손상된 등록 파일, 45초 시간 초과 시 서버가 시작되지 않습니다.
 - 점검 전용 모드에서는 포트와 웹캠을 열지 않습니다. 실제 서버 실행 시 포트 사용 중 오류가 발생할 수 있습니다.
 
 ## Run the demo
 
 1. Set the working directory to the repository root and run `server.ServerMain` in Eclipse. Wait for `Server is ready`. The clients look up `AuthService` locally on port 1099. The registry and service listen on IPv4 loopback (`127.0.0.1`). Client sockets allow up to three seconds to connect and 45 seconds of inactivity while reading a response. A client timeout does not cancel an operation already running on the server.
-2. Run `client.ClientMain` or start both components with `launcher.SystemLauncher`. Enter the employee ID and press 촬영 시작. Hold each expression until the beep. Standard prompts total 9 seconds (1.2 seconds for setup and each action, 0.75 seconds for each neutral return). Select 천천히 촬영 for 15.3 seconds. Camera startup, frame timing and server processing add to these durations. Enable sound for the eyes-closed prompt. The legacy file client now rejects file arguments.
+2. Run `client.ClientMain` or start both components with `launcher.SystemLauncher`. Enter the employee ID and press 촬영 시작. Hold each expression until the beep. Standard prompts total 9 seconds (1.2 seconds for setup and each action, 0.75 seconds for each neutral return). Select 천천히 촬영 for 15.3 seconds. Camera startup, frame timing and server processing add to these durations. Enable sound for the eyes-closed prompt. File arguments are rejected.
 3. Check `accesslog` after completing a challenge. Successful matches and rejections for registered employees are recorded as `success` and `fail`. The database supplies the timestamp. Unknown IDs return a rejection without an employee log row. Missing or unreadable enrollment images produce a service error without incrementing the employee lockout counter. Infrastructure and audit-write failures appear as errors in the client.
 
-The webcam client encodes JPEGs in memory. The server accepts up to 5 MiB total per sequence, runs up to four requests concurrently, and gives each matcher process 15 seconds to finish. The server requires both an exact response line (True or False) and the corresponding exit code. Deploy Java and Python together. The standalone offline diagnostic command `python fracs/auth_face.py <image_path> <employee_id>` exits with status `0` for a match, `3` for a rejection, and `2` for a handled invocation or matcher error.
+The webcam client encodes JPEGs in memory. The server accepts up to 5 MiB total per sequence, runs up to four requests concurrently, and gives each matcher process 15 seconds to finish. The server requires both an exact response line (True or False) and the corresponding exit code.
 
 
 ## 기존 DB에 잠금 유지 기능 적용
@@ -246,7 +192,7 @@ The SFace cosine threshold (> 0.50) is a pilot setting and has not been calibrat
 
 ## Active challenge limitations
 
-The server binds a random token to the employee and four random actions (close both eyes, open mouth or smile), alternating with neutral frames. Tokens expire after 35 seconds and are consumed on submission. Each frame must match the enrolled portrait and the requested pose. Missing dependencies or a bad model cause a service error. A rejected sequence counts as one failed match. Deploy client, server and Python together. The old RMI method has been removed.
+The server binds a random token to the employee and four random actions (close both eyes, open mouth or smile), alternating with neutral frames. Tokens expire after 35 seconds and are consumed on submission. Each frame must match the enrolled portrait and the requested pose. Missing dependencies or a bad model cause a service error. A rejected sequence counts as one failed match. Deploy the client and server with matching models. The old RMI method has been removed.
 
 This is an experimental expression check. There are only 81 possible action sequences. Frames are sampled independently and the camera source is unauthenticated. Edited sequences, replay and real-time synthesis remain possible. Keep the workstation controlled and require a separate factor. Before enabling physical access, measure genuine rejection and attack acceptance with consenting participants, different lighting, glasses, printed photos and screen replays. Test accessibility and provide a supervised alternative. Run pilots away from production locks.
 
@@ -254,10 +200,9 @@ This is an experimental expression check. There are only 81 possible action sequ
 
 관리자가 지정한 개인별 OS 계정만 전용 그룹 `fracs-enrollers`에 추가합니다. 공용 키오스크 계정과 인증 서버 계정에는 등록 권한을 부여하지 않습니다. 사번 입력은 등록 대상 지정에만 사용합니다. 등록 담당자는 신분증과 인사 명부로 본인과 사번을 별도 확인합니다.
 
-- macOS에서는 시스템 설정의 사용자 및 그룹에서 전용 그룹을 생성하고 승인된 계정을 추가합니다. Linux에서는 시스템 그룹 관리 도구로 같은 이름의 그룹을 구성합니다.
-- Windows에서는 로컬 보안 그룹 `fracs-enrollers`를 생성하고 등록 도구의 Python 환경에 `python -m pip install pywin32`를 실행합니다.
-- 그룹 변경 후 해당 사용자의 세션을 종료하고 다시 로그인합니다. 특히 권한 회수 시 기존 프로세스와 로그인 세션을 종료합니다. `python fracs/enrollment_access.py`로 계정의 권한을 확인합니다. 그룹이 없거나 확인할 수 없으면 등록, 키 초기화, JPG 이전과 원본 삭제가 차단됩니다. 기존 사진으로 인증하는 서버는 이 그룹에 가입할 필요가 없습니다.
-- `python fracs/save_face.py <사번>` 실행 전 [등록 DB 업그레이드와 권한](DB/face_registry.md)을 적용합니다. 재직자 조회 후 45초 안에 한 명만 정면에서 안내에 맞게 무표정, 눈 감기, 입 벌리기, 미소를 따라 합니다. 표정이 맞으면 자동 촬영하며 Q 또는 Esc로 취소합니다. 눈을 감는 동작은 잠시 감았다가 다시 뜹니다. 얼굴 전체가 화면 안에 들어오도록 거리를 조절합니다.
+- macOS에서는 시스템 설정의 사용자 및 그룹에서 전용 그룹을 생성하고 승인된 계정을 추가합니다.
+- 그룹 변경 후 해당 사용자의 세션을 종료하고 다시 로그인합니다. 특히 권한 회수 시 기존 프로세스와 로그인 세션을 종료합니다. `id -Gn`로 계정의 권한을 확인합니다. 그룹이 없거나 확인할 수 없으면 등록, 키 초기화, JPG 이전과 원본 삭제가 차단됩니다. 기존 사진으로 인증하는 서버는 이 그룹에 가입할 필요가 없습니다.
+- `./java.sh registration.Enroll <사번>` 실행 전 [등록 DB 업그레이드와 권한](DB/face_registry.md)을 적용합니다. 재직자 조회 후 45초 안에 한 명만 정면에서 안내에 맞게 무표정, 눈 감기, 입 벌리기, 미소를 따라 합니다. 표정이 맞으면 자동 촬영하며 취소 버튼 또는 창 닫기로 중단합니다. 눈을 감는 동작은 잠시 감았다가 다시 뜹니다. 얼굴 전체가 화면 안에 들어오도록 거리를 조절합니다.
 - OS 계정 자체가 인증 수단입니다. 그룹 검사만으로 파일을 직접 변경하는 행위를 막을 수는 없습니다. 배포 코드와 상위 폴더는 시스템 관리자만 수정하도록 보호합니다. 일반 사용자의 파일 변경을 차단하고 서버 계정에는 등록 자료 조회 및 퇴사 파일 삭제에 필요한 권한만 부여합니다. POSIX에서 새 파일은 소유자 전용이므로 분리된 서버에서는 배포 시 서비스 계정 전용 읽기 사본과 별도 키를 준비합니다. 키 내용은 등록 환경과 같아야 합니다. 일반 사용자는 키와 등록 폴더에 접근할 수 없도록 설정합니다.
 
 ## 지점 통합 등록 및 승인 이력
@@ -268,15 +213,15 @@ This is an experimental expression check. There are only 81 possible action sequ
 
 ## 동일인 중복 등록 검토
 
-등록 담당자는 프로젝트 루트에서 기존 명령 `python fracs/save_face.py <사번>`을 사용합니다. 검토용 Swing 창은 PATH에 소스 실행이 가능한 JDK 11 이상이 필요합니다. 일반 인증 과정에서는 다른 사원의 사진을 불러오지 않습니다.
+등록 담당자는 프로젝트 루트에서 `./java.sh registration.Enroll <사번>`을 사용합니다. 검토용 Swing 창은 등록 프로세스 안에서 실행합니다. 일반 인증 과정에서는 다른 사원의 사진을 불러오지 않습니다.
 
 1. 9장 모두 표정·품질·동일인 검사를 통과하면 카메라가 닫힙니다. 담당자가 첫 무표정 사진을 사원증, 인사 정보, 현장 본인과 대조하고 가림·선명도를 확인합니다. 두 확인란을 선택하고 120초 안에 진행하세요. 취소하거나 창을 닫으면 저장되지 않습니다. 암호화 저장 직전에 해당 폴더와 중앙 등록 목록의 SFace 특징을 메모리에서 비교합니다.
 2. 동일 사번(대소문자 차이 포함)은 거부합니다. 다른 사번의 최대 코사인 유사도가 0.40 미만이면 저장합니다. 점수는 확률이 아닙니다.
 3. 0.40 이상 0.50 미만은 **검토**입니다. 신규·기존 사진을 보면서 사번, 신분증, 명부를 대조합니다. 서로 다른 사람이 확실할 때만 확인란을 선택하고 다음 후보 또는 등록 버튼을 누릅니다. 기본 동작은 보류입니다.
-4. 0.50 이상이면 최상위 후보를 표시하고 **저장을 차단**합니다. 잘못된 차단은 담당자가 신원과 기존 등록을 확인한 후 새 사진으로 재시도합니다. 기존 사진은 변경하지 않습니다.
+4. 0.50 이상이면 서버가 후보 사진을 반환하지 않고 **저장을 차단**합니다. 잘못된 차단은 담당자가 신원과 기존 등록을 확인한 후 새 사진으로 재시도합니다. 기존 사진은 변경하지 않습니다.
 5. 보류, Esc, 닫기, 후보당 120초 초과, 손상된 파일, 권한 해제, 검토 중 자료 변경 시 신규 사진을 저장하지 않습니다. 확정된 예외 승인만 중앙 이력에 남깁니다. 보류·취소는 승인 이력에 포함하지 않습니다. 검토 화면은 등록 담당자만 볼 수 있는 곳에서 사용하세요.
 
-기존 자료 점검은 `python fracs/duplicates.py`로 실행합니다. 중앙 등록 목록에서 의심되는 지점·사번 쌍과 유사도를 관리자 터미널에 표시하며 파일을 수정하지 않습니다. 출력을 일반 로그에 보관하지 마세요. JPG 이전은 의심 후보가 있으면 중단합니다. 검증 후 JPG 원본까지 정리해야 신규 등록이 가능합니다.
+기존 자료 점검은 `./java.sh registration.Maintenance audit`로 실행합니다. 중앙 등록 목록에서 의심되는 지점·사번 쌍과 유사도를 관리자 터미널에 표시하며 파일을 수정하지 않습니다. 출력을 일반 로그에 보관하지 마세요. JPG 이전은 의심 후보가 있으면 중단합니다. 검증 후 JPG 원본까지 정리해야 신규 등록이 가능합니다.
 
 한 폴더의 동시 등록은 OS 파일 잠금으로 거부합니다. 지점 간에는 중앙 DB에서 등록 직전 목록을 재확인하며 변경이 있으면 검사를 다시 시작해야 합니다. 신규 등록은 기존 인원수에 비례하고 전체 쌍 점검은 인원수의 제곱에 비례합니다. 기준은 시험용이며 사내 자료로 다시 평가하세요.
 
@@ -284,9 +229,9 @@ This is an experimental expression check. There are only 81 possible action sequ
 
 등록 도구는 JPEG를 메모리에서 AES-256-GCM으로 암호화한 뒤 `fracs/dataset/<사번>.face`에 저장합니다. 인증 시 파일 버전과 사번을 함께 검증합니다. 파일명에 사번이 남습니다. 키 누락, 파일 변조 또는 복호화 실패 시 인증을 중단합니다. 운영 인증은 JPG를 읽지 않습니다.
 
-- 새 설치에서만 `python fracs/face_store.py init-key`를 한 번 실행합니다. 기본 키는 사용자 홈의 `.fracs/enrollment.key`입니다. 기존 키를 덮어쓰지 않습니다. `python fracs/face_store.py check-key`는 키의 접근 가능 여부와 길이를 확인합니다.
-- 등록 도구와 서버가 같은 키를 읽도록 설정합니다. 다른 계정에서는 `FACE_KEY_FILE`로 프로젝트 밖의 절대 경로를 지정합니다. 키는 32바이트 원본입니다. POSIX에서는 소유자 전용 권한을 사용하고 Windows에서는 별도 ACL로 제한합니다. 운영 시 비밀 관리 서비스에서 키를 읽기 전용 파일로 제공하고 데이터와 분리하여 안전하게 백업합니다. 분실 시 원래 키를 복원하거나 재등록해야 합니다.
-- 이전 시 등록과 인증을 잠시 중지하고 보호된 백업을 준비합니다. `python fracs/face_store.py migrate`는 기존 소문자 `.jpg`를 암호화하고 복호화 결과를 원본과 비교합니다. 처음에는 원본을 유지합니다. 확인 후 `python fracs/face_store.py migrate --remove-originals`를 실행하면 일치가 확인된 원본만 파일별로 삭제합니다. 중단 시 재실행할 수 있습니다. 기존 백업과 스냅샷은 별도 관리합니다.
+- 새 설치에서만 `./java.sh registration.Maintenance init-key`를 한 번 실행합니다. 기본 키는 사용자 홈의 `.fracs/enrollment.key`입니다. 기존 키를 덮어쓰지 않습니다. `./java.sh registration.Maintenance check-key`는 키의 접근 가능 여부와 길이를 확인합니다.
+- 등록 도구와 서버가 같은 키를 읽도록 설정합니다. 다른 계정에서는 `FACE_KEY_FILE`로 프로젝트 밖의 절대 경로를 지정합니다. 키는 32바이트 원본입니다. 키는 소유자 전용 권한으로 제한합니다. 운영 시 비밀 관리 서비스에서 키를 읽기 전용 파일로 제공하고 데이터와 분리하여 안전하게 백업합니다. 분실 시 원래 키를 복원하거나 재등록해야 합니다.
+- 이전 시 등록과 인증을 잠시 중지하고 보호된 백업을 준비합니다. `./java.sh registration.Maintenance migrate`는 기존 소문자 `.jpg`를 암호화하고 복호화 결과를 원본과 비교합니다. 처음에는 원본을 유지합니다. 확인 후 `./java.sh registration.Maintenance migrate --remove-originals`를 실행하면 일치가 확인된 원본만 파일별로 삭제합니다. 중단 시 재실행할 수 있습니다. 기존 백업과 스냅샷은 별도 관리합니다.
 - 검증 도구에서도 등록 파일명을 유지한 채 `ROOT/enrolled/`에 암호화 파일을 사용할 수 있습니다. 오프라인 검증용 평문 입력 및 별도 촬영 자료는 자동으로 암호화되지 않습니다.
 
 ## 공개 데이터 비교 결과
@@ -302,16 +247,16 @@ This is an experimental expression check. There are only 81 possible action sequ
 
 [추가 검증 결과와 배포 조건](verification/README.md)에서 안경, 조명, 재생 및 처리 시간을 확인할 수 있습니다.
 
-재현 명령은 `python fracs/benchmark_orl.py output/att_faces.zip`입니다. 원본 ZIP SHA-256은 `509d763bd2276aa054d260d7f1000e8be212738134f2f83d8ff13bc2adf1c8ec`입니다. 기존 검출기는 얼굴 중심으로 잘린 92×112 흑백 사진을 다시 잘라 비교하므로 실제 웹캠과 차이가 큽니다. 검출을 생략한 행은 참고용입니다. 동일인의 사진을 반복 사용한 비교이며, 0건은 오수락 위험이 없다는 의미가 아닙니다. 실제 직원, 표정 9장 전체 통과율, 위조 탐지 성능은 별도 측정해야 합니다.
+현재 Java 구현의 비교 명령은 `bash tests/java.sh face.Benchmark`입니다. 이전 Haar·픽셀 비교 수치는 과거 집계입니다. 원본 ZIP SHA-256은 `509d763bd2276aa054d260d7f1000e8be212738134f2f83d8ff13bc2adf1c8ec`입니다. 기존 검출기는 얼굴 중심으로 잘린 92×112 흑백 사진을 다시 잘라 비교하므로 실제 웹캠과 차이가 큽니다. 검출을 생략한 행은 참고용입니다. 동일인의 사진을 반복 사용한 비교이며, 0건은 오수락 위험이 없다는 의미가 아닙니다. 실제 직원, 표정 9장 전체 통과율, 위조 탐지 성능은 별도 측정해야 합니다.
 
 ## 사원 얼굴 비교 정확도 검증
 
 승인된 로컬 검증 자료에 임시 코드를 부여하고 실제 촬영자의 신원을 별도로 확인합니다. 한 사람당 하나의 코드만 사용합니다. Git에서 제외된 별도 폴더 또는 접근이 제한된 외부 저장소를 사용합니다. 등록 때와 다른 시간에 촬영한 자료를 사용하고 등록 사진의 복사본, 변형본, 같은 영상의 인접 프레임을 독립 시도로 세지 않습니다.
 
 - `ROOT/enrolled/A01.face` 또는 별도 시험용 `ROOT/enrolled/A01.jpg`에 등록용 얼굴 영역 사진을 둡니다. 최소 두 명이 필요합니다.
-- 단일 비교는 `ROOT/probes/A01/001.jpg`처럼 원본 웹캠 프레임을 넣고 `python fracs/evaluate_faces.py ROOT`를 실행합니다.
-- 9장 검증은 별도 ROOT에서 `ROOT/probes/A01/001_NENMNSNEN/1.jpg`부터 `9.jpg`까지 실제 요청 순서대로 넣고 `python fracs/evaluate_faces.py ROOT --live`를 실행합니다. 폴더명 끝에 사전에 지정한 동작 순서를 적습니다. N은 무표정, E는 양눈 감기, M은 입 벌리기, S는 미소입니다. 클라이언트와 같이 긴 변 720픽셀 이하, 합계 5 MiB 이내로 준비합니다. 운영 앱은 사진을 보관하지 않습니다.
-- FRR은 본인 시도 중 거부된 비율, FAR은 각 시도를 다른 모든 등록자와 대조한 결과 중 통과한 비율입니다. 0~1 사이 값으로 표시합니다. 얼굴 검출이나 동작 검사 단계에서 실패한 시도도 분모에 포함하며 failed_before_comparison에 별도로 집계합니다. 온라인 토큰 만료, 통신 장애, 위조 공격 성공률은 측정하지 않습니다.
+- 단일 비교는 `ROOT/probes/A01/001.jpg`처럼 원본 웹캠 프레임을 넣고 `./java.sh face.Evaluate ROOT`를 실행합니다.
+- 9장 검증은 별도 ROOT에서 `ROOT/probes/A01/001_NENMNSNEN/1.jpg`부터 `9.jpg`까지 실제 요청 순서대로 넣고 `./java.sh face.Evaluate ROOT --live`를 실행합니다. 폴더명 끝에 사전에 지정한 동작 순서를 적습니다. N은 무표정, E는 양눈 감기, M은 입 벌리기, S는 미소입니다. 클라이언트와 같이 긴 변 720픽셀 이하, 합계 5 MiB 이내로 준비합니다. 운영 앱은 사진을 보관하지 않습니다.
+- FRR은 본인 시도 중 거부된 비율, FAR은 각 시도를 다른 모든 등록자와 대조한 결과 중 통과한 비율입니다. 0~1 사이 값으로 표시합니다. 얼굴 검출이나 동작 검사 단계에서 실패한 시도도 분모에 포함하며 단일 사진 모드에서만 failed_before_comparison에 별도로 집계합니다. 온라인 토큰 만료, 통신 장애, 위조 공격 성공률은 측정하지 않습니다.
 - 촬영 횟수를 사원별로 균형 있게 맞추고 조명, 안경, 촬영 거리별로 반복합니다. 같은 사람의 비교 결과는 서로 연관되므로 오수락 0건만으로 안전을 판단하지 않습니다. 기준값을 조정할 때는 최종 평가 자료를 분리합니다.
 
 ### 자동 백업과 장애 복구

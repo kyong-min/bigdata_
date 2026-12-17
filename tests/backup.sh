@@ -7,7 +7,7 @@ export BACKUP_KEY="$tmp/key" BACKUP_DB=fracs_registry_test BACKUP_KEEP=2
 mkdir "$BACKUP_DIR"
 openssl rand 32 > "$BACKUP_KEY"
 printf '[client]\nuser=root\npassword=%s\n' "$ROOT_TEST_PWD" > "$BACKUP_CNF"
-backup_test() { .venv/bin/python DB/backup.py "$@"; }
+backup_test() { run_java ops.Backup "$@"; }
 query_test() { MYSQL_PWD="$ROOT_TEST_PWD" "$bin/mysql" --no-defaults -uroot -S "$BACKUP_SOCKET" -N -B "$@"; }
 query_test "$BACKUP_DB" -e "INSERT INTO auth_lockout(emp_id,locked_until) VALUES('B',123456); UPDATE employee_access SET access_enabled=1 WHERE emp_id='B';"
 backup_test schedule > "$tmp/job.plist"

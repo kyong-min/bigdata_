@@ -1,4 +1,7 @@
 set -eu
+umask 077
+JDK=$(/usr/libexec/java_home -v '21+')/bin
+./java.sh build
 tmp=$(mktemp -d /private/tmp/fracsregistry.XXXXXXXX)
 bin=/usr/local/mysql/bin
 port=43489
@@ -37,7 +40,13 @@ GRANT SELECT ON fracs_registry_test.face_review_history TO 'west'@'127.0.0.1';
 GRANT EXECUTE ON PROCEDURE fracs_registry_test.manage_employee_access TO 'west'@'127.0.0.1';
 SQL
 unset MYSQL_PWD
-TEST_API_KEY="$tmp/central" .venv/bin/python fracs/verify_registry.py
+export FACE_REGISTRY_KEY_FILE="$tmp/central" FACE_REGISTRY_PASSWORD_FILE="$tmp/secret"
+openssl rand 32 > "$tmp/central"
+printf '%s' "$FACE_REGISTRY_PASSWORD" > "$tmp/secret"
+CP="$PWD/output/app:$tmp/classes:$PWD/lib/*"
+"$JDK/javac" --release 21 -cp "$CP" -d "$tmp/classes" tests/java/*/*.java
+run_java() { "$JDK/java" --enable-native-access=ALL-UNNAMED -cp "$CP" "$@"; }
+run_java registration.RegistryIT
 . tests/registration_api.sh
 MYSQL_PWD="$ROOT_TEST_PWD" "$bin/mysqladmin" --no-defaults -uroot -S "$tmp/mysql.sock" shutdown
 "$bin/mysqld" --no-defaults --datadir="$tmp/data" --basedir=/usr/local/mysql --bind-address=127.0.0.1 --mysqlx=OFF --port="$port" --socket="$tmp/mysql.sock" --pid-file="$tmp/db.pid" --log-error="$tmp/mysql.log" --daemonize
@@ -45,7 +54,6 @@ MYSQL_PWD="$ROOT_TEST_PWD" "$bin/mysqladmin" --no-defaults -uroot -S "$tmp/mysql
 export EMPLOYEE_DB_URL="jdbc:mysql://127.0.0.1:$port/fracs_registry_test"
 export EMPLOYEE_DB_USER=west
 export EMPLOYEE_DB_PASSWORD="$FACE_REGISTRY_PASSWORD"
-JDK=$(/usr/libexec/java_home -v 24)/bin
-"$JDK/javac" --release 21 -cp 'lib/*' -d "$tmp/classes" src/*/*.java fracs/DuplicateReview*.java fracs/EnrollmentReview.java
-"$JDK/java" -cp "$tmp/classes:lib/*" admin.ReviewHistoryTest
-"$JDK/java" -cp "$tmp/classes:lib/*" DuplicateReviewTest
+run_java admin.ReviewHistoryTest
+run_java registration.DuplicateReviewTest
+. tests/access.sh

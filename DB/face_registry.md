@@ -18,7 +18,7 @@
 | FACE_REGISTRY_HOST | 중앙 서버 DNS 이름 또는 로컬 127.0.0.1 |
 | FACE_REGISTRY_PORT / FACE_REGISTRY_DB | 기본 3306 / employee_access_db |
 | FACE_REGISTRY_USER | 지점에 매핑된 개인별 MySQL 계정 |
-| FACE_REGISTRY_PASSWORD_FILE | 개인별 암호 파일 절대경로. 미지정 시 FACE_REGISTRY_PASSWORD 사용 |
+| FACE_REGISTRY_PASSWORD_FILE | 개인별 암호 파일 절대경로 (유지보수 전용) |
 | FACE_REGISTRY_CA | 로컬 이외에서 필수. 신뢰할 CA 파일 경로. 호스트명 검증 사용 |
 | FACE_REGISTRY_KEY_FILE | 지점 간 공통인 32바이트 무작위 중앙 키 파일 절대경로 |
 
@@ -33,12 +33,12 @@
 ## 전환과 장애 복구
 
 - 기존 등록을 일시 중지하고 지점별로 사원 명부 및 상태를 확인한다. ACTIVE 상태의 정식 사번만 신규 등록 가능하다. 기존 휴직자 등 미동기화 파일은 임의로 활성화하거나 삭제하지 말고 담당자가 처리한다.
-- 격리된 중앙 관리 환경에서 지점별로 `python fracs/face_store.py sync`를 실행한다. 기존 .face 파일은 변경하지 않는다. 한 사람씩 반영하며 중단 후 재실행할 수 있다. 이미 같은 사번이 다른 지점에 있거나 원본이 다르면 자동으로 덮어쓰지 않는다. 각 지점의 미반영 자료를 확인한 뒤 `python fracs/duplicates.py`로 전체 중앙 목록을 점검한다.
-- 모든 지점의 기존 자료 이관이 끝난 뒤 `python fracs/save_face.py EMP001`로 등록한다. 지점 전체 등록 목록이 검토 중 바뀌면 다시 시도한다. 승인은 모든 후보 확인 후 중앙 등록과 함께 커밋된다. 승인 기록에는 양측 지점·사번, 유사도, DB 로그인 계정, 승인 시각, 등록 UUID와 신원 대조 확인 코드가 포함된다. 자유 입력 사유나 사진은 이력에 넣지 않는다.
-- 중앙 커밋 후 지점 파일 쓰기가 실패하면 사번과 지점을 확인하고 중앙 관리 환경에서 원래 지점 설정으로 `python fracs/face_store.py restore --employee EMP001`을 실행한다. 기존 파일은 덮어쓰지 않는다. DB와 파일시스템은 하나의 원자적 트랜잭션이 아니다.
+- 격리된 중앙 관리 환경에서 지점별로 `./java.sh registration.Maintenance sync`를 실행한다. 기존 .face 파일은 변경하지 않는다. 한 사람씩 반영하며 중단 후 재실행할 수 있다. 이미 같은 사번이 다른 지점에 있거나 원본이 다르면 자동으로 덮어쓰지 않는다. 각 지점의 미반영 자료를 확인한 뒤 `./java.sh registration.Maintenance audit`로 전체 중앙 목록을 점검한다.
+- 모든 지점의 기존 자료 이관이 끝난 뒤 `./java.sh registration.Enroll EMP001`로 등록한다. 지점 전체 등록 목록이 검토 중 바뀌면 다시 시도한다. 승인은 모든 후보 확인 후 중앙 등록과 함께 커밋된다. 승인 기록에는 양측 지점·사번, 유사도, DB 로그인 계정, 승인 시각, 등록 UUID와 신원 대조 확인 코드가 포함된다. 자유 입력 사유나 사진은 이력에 넣지 않는다.
+- 중앙 커밋 후 지점 파일 쓰기가 실패하면 사번과 지점을 확인하고 중앙 관리 환경에서 원래 지점 설정으로 `./java.sh registration.Maintenance restore --employee EMP001`을 실행한다. 기존 파일은 덮어쓰지 않는다. DB와 파일시스템은 하나의 원자적 트랜잭션이 아니다.
 - 퇴사는 관리 프로시저로 처리한다. RESIGNED 전환과 함께 중앙 사진과 특징을 삭제하며 승인 이력은 유지한다. 로컬 파일은 기존 서버 정리 작업에서 제거한다. 사내 보존 기한에 맞춰 이력과 DB 백업·복제 로그에 별도 접근 및 파기 정책을 적용한다.
 - 관리자 GUI의 EMPLOYEE_DB_URL은 같은 중앙 DB를 사용한다. 운영 전 DB 백업과 복원 훈련을 별도로 수행한다.
 
 ## 통합 검증
 
-macOS 개발 환경에서 `bash tests/registry_mysql.sh`를 실행한다. /usr/local/mysql, JDK 24, 테스트용 ORL ZIP, 로컬 .venv, 등록 그룹 권한과 Swing 세션이 필요하다. 임시 DB의 43489 포트와 임시 키, 두 계정만 사용한다. 실제 SFace 비교로 차단과 검토 구간을 검증하며 관리자 클릭은 모의 승인한다. DB 강제 실패는 제어된 0.45 점수로 검사한다. 동시 등록, 이력 강제 실패, 원본 복구, 퇴사 후 삭제와 MySQL 재시작 후 GUI 이력 조회를 검증한다.
+macOS 개발 환경에서 `bash tests/registry_mysql.sh`를 실행한다. /usr/local/mysql, JDK 24, 테스트용 ORL ZIP, 등록 그룹 권한과 Swing 세션이 필요하다. 임시 DB의 43489 포트와 임시 키, 두 계정만 사용한다. 실제 SFace 비교로 차단과 검토 구간을 검증하며 관리자 클릭은 모의 승인한다. DB 제약 조건을 통해 이력 기록 실패를 재현한다. 동시 등록, 이력 강제 실패, 원본 복구, 퇴사 후 삭제와 MySQL 재시작 후 GUI 이력 조회를 검증한다.

@@ -1,7 +1,6 @@
 package client;
 
 import interface_.AuthService;
-import org.opencv.core.Core;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfByte;
 import org.opencv.imgcodecs.Imgcodecs;
@@ -29,6 +28,7 @@ public class ClientMain {
     private static final Logger LOGGER = Logger.getLogger(ClientMain.class.getName());
 
     public static void main(String[] args) throws Exception {
+        if (args.length != 0) throw new IllegalArgumentException("파일 인증은 지원하지 않습니다.");
         try {
             runAuthentication();
         } catch (InterruptedException e) {
@@ -79,7 +79,7 @@ public class ClientMain {
         String token;
         byte[] image;
         try {
-            System.loadLibrary(Core.NATIVE_LIBRARY_NAME);
+            nu.pattern.OpenCV.loadLocally();
             token = authService.beginChallenge(employeeId);
             if (token == null || !token.matches("[a-f0-9-]{36}:N([EMS]N){4}")) {
                 showMessage("인증을 시작할 수 없습니다. 잠시 후 다시 시도하세요.");

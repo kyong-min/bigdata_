@@ -1,26 +1,28 @@
 package server;
 
 import interface_.AuthService;
-import util.AuthInput;
 
-import javax.imageio.ImageIO;
-import javax.imageio.stream.MemoryCacheImageInputStream;
+import util.AuthInput;
+import util.JavaProcess;
+
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.ObjectInputFilter;
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.FutureTask;
-import java.util.concurrent.TimeoutException;
-import java.nio.file.Path;
 import java.rmi.RemoteException;
 import java.sql.SQLException;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+
+import javax.imageio.ImageIO;
+import javax.imageio.stream.MemoryCacheImageInputStream;
 
 final class AuthServiceImpl implements AuthService {
     private static final Logger LOGGER = Logger.getLogger(AuthServiceImpl.class.getName());
@@ -28,16 +30,6 @@ final class AuthServiceImpl implements AuthService {
     private final AccessRepository repository;
     private final Semaphore matchSlots = new Semaphore(4);
     private final Set<String> activeEmployees = ConcurrentHashMap.newKeySet();
-
-
-    private static String pythonExecutable() {
-        String configured = System.getenv("FACE_PYTHON");
-        if (configured != null && !configured.isBlank()) return configured;
-        Path local = Path.of(".venv", java.io.File.separatorChar == '\\' ? "Scripts/python.exe" : "bin/python");
-        return java.nio.file.Files.isExecutable(local) ? local.toAbsolutePath().toString() : "python";
-    }
-
-
 
     AuthServiceImpl(AccessRepository repository) {
         this.repository = repository;
@@ -56,7 +48,8 @@ final class AuthServiceImpl implements AuthService {
         if (attempt == null) return false;
         String employeeId = attempt.employee();
         if (!AuthInput.isValidEmployeeId(employeeId)
-                || faceImage == null || !AuthInput.isValidImageSize(faceImage.length)) {
+                || faceImage == null
+                || !AuthInput.isValidImageSize(faceImage.length)) {
             return false;
         }
         try {
@@ -77,7 +70,8 @@ final class AuthServiceImpl implements AuthService {
                 return false;
             }
             if (!activeEmployees.add(registeredId)) {
-                throw new RemoteException("Face verification is already in progress for this employee.");
+                throw new RemoteException(
+                        "Face verification is already in progress for this employee.");
             }
             try {
                 boolean matched = matchFace(registeredId, faceImage, attempt.poses());
@@ -106,7 +100,9 @@ final class AuthServiceImpl implements AuthService {
         if (type == null) {
             return ObjectInputFilter.Status.UNDECIDED;
         }
-        return type == byte[].class ? ObjectInputFilter.Status.ALLOWED : ObjectInputFilter.Status.REJECTED;
+        return type == byte[].class
+                ? ObjectInputFilter.Status.ALLOWED
+                : ObjectInputFilter.Status.REJECTED;
     }
 
     private static boolean validSequence(byte[] packet) {
@@ -123,8 +119,10 @@ final class AuthServiceImpl implements AuthService {
     }
 
     private static boolean isBoundedJpeg(byte[] data) {
-        if (data.length < 3 || (data[0] & 0xFF) != 0xFF
-                || (data[1] & 0xFF) != 0xD8 || (data[2] & 0xFF) != 0xFF) {
+        if (data.length < 3
+                || (data[0] & 0xFF) != 0xFF
+                || (data[1] & 0xFF) != 0xD8
+                || (data[2] & 0xFF) != 0xFF) {
             return false;
         }
         var reader = ImageIO.getImageReadersByFormatName("JPEG").next();
@@ -132,7 +130,10 @@ final class AuthServiceImpl implements AuthService {
             reader.setInput(stream, true, true);
             int width = reader.getWidth(0);
             int height = reader.getHeight(0);
-            return width > 0 && height > 0 && width <= MAX_IMAGE_DIMENSION && height <= MAX_IMAGE_DIMENSION;
+            return width > 0
+                    && height > 0
+                    && width <= MAX_IMAGE_DIMENSION
+                    && height <= MAX_IMAGE_DIMENSION;
         } catch (IOException e) {
             return false;
         } finally {
@@ -140,32 +141,26 @@ final class AuthServiceImpl implements AuthService {
         }
     }
 
-    static ProcessBuilder pythonProcess(String script, String... args) {
-        var matcher = new ProcessBuilder(pythonExecutable(), Path.of("fracs", script).toAbsolutePath().toString())
-                .redirectError(ProcessBuilder.Redirect.DISCARD);
-        matcher.command().addAll(java.util.List.of(args));
-        matcher.environment().keySet().removeIf(key -> key.startsWith("EMPLOYEE_DB_") || key.startsWith("FACE_REGISTRY_")
-                || key.equals("MYSQL_PWD"));
-        matcher.environment().put("OPENCV_IO_MAX_IMAGE_WIDTH", Integer.toString(MAX_IMAGE_DIMENSION));
-        matcher.environment().put("OPENCV_IO_MAX_IMAGE_HEIGHT", Integer.toString(MAX_IMAGE_DIMENSION));
-        return matcher;
-    }
-
     private boolean matchFace(String employeeId, byte[] faceImage, String poses)
             throws IOException, InterruptedException {
-        ProcessBuilder matcher = pythonProcess("auth_face.py", "--live", employeeId, poses);
+        ProcessBuilder matcher = JavaProcess.matcher(employeeId, poses);
         Process process = matcher.start();
         try {
             // Include pipe I/O in the deadline, even if the child never reads stdin.
-            FutureTask<Boolean> exchange = new FutureTask<>(() -> {
-                try (var input = process.getOutputStream()) {
-                    input.write(faceImage);
-                }
-                try (var output = process.getInputStream()) {
-                    String reply = new String(output.readNBytes(8), StandardCharsets.US_ASCII);
-                    return decodeResult(process.waitFor(), reply);
-                }
-            });
+            FutureTask<Boolean> exchange =
+                    new FutureTask<>(
+                            () -> {
+                                try (var input = process.getOutputStream()) {
+                                    input.write(faceImage);
+                                }
+                                try (var output = process.getInputStream()) {
+                                    String reply =
+                                            new String(
+                                                    output.readNBytes(8),
+                                                    StandardCharsets.US_ASCII);
+                                    return decodeResult(process.waitFor(), reply);
+                                }
+                            });
             Thread.startVirtualThread(exchange);
             return exchange.get(MATCH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         } catch (TimeoutException e) {

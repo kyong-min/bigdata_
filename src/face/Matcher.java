@@ -1,0 +1,70 @@
+package face;
+
+import interface_.AuthService;
+
+import util.AuthInput;
+
+import java.io.*;
+import java.nio.file.*;
+
+public final class Matcher {
+    static boolean verify(Vision vision, String id, String poses, DataInputStream input)
+            throws Exception {
+        if (!AuthInput.isValidEmployeeId(id) || !poses.matches("N([EMS]N){4}")) return false;
+        var sequence = vision.new Sequence(vision.reference(Filesafe.decrypt(id)));
+        int remaining = AuthService.MAX_IMAGE_BYTES;
+        for (char pose : poses.toCharArray()) {
+            int n = input.readInt();
+            if (n < 3 || n > remaining - 4) return false;
+            remaining -= n + 4;
+            var jpeg = input.readNBytes(n);
+            if (jpeg.length != n || jpeg[0] != -1 || jpeg[1] != (byte) 0xd8 || jpeg[2] != -1)
+                return false;
+            var frame = Vision.decode(jpeg);
+            try {
+                if (sequence.accept(frame, pose) != null) return false;
+            } finally {
+                frame.release();
+            }
+        }
+        return input.read() == -1;
+    }
+
+    private static int startup() {
+        try {
+            Filesafe.key(Filesafe.localKey());
+        } catch (Exception e) {
+            return 11;
+        }
+        try (var vision = new Vision()) {
+            vision.check();
+            if (Files.isSymbolicLink(Filesafe.DATA)) return 13;
+            boolean empty = true;
+            if (Files.exists(Filesafe.DATA))
+                try (var files = Files.newDirectoryStream(Filesafe.DATA, "*.face")) {
+                    for (var file : files) {
+                        String name = file.getFileName().toString();
+                        vision.reference(Filesafe.decrypt(name.substring(0, name.length() - 5)));
+                        empty = false;
+                    }
+                } catch (Exception e) {
+                    return 13;
+                }
+            System.out.print("READY\n");
+            return empty ? 14 : 0;
+        } catch (Exception | LinkageError e) {
+            return 12;
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        if (args.length == 1 && args[0].equals("--check")) System.exit(startup());
+        if (args.length != 2) System.exit(2);
+        boolean matched;
+        try (var vision = new Vision()) {
+            matched = verify(vision, args[0], args[1], new DataInputStream(System.in));
+        }
+        System.out.print(matched ? "True\n" : "False\n");
+        System.exit(matched ? 0 : 3);
+    }
+}

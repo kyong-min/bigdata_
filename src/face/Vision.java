@@ -1,0 +1,297 @@
+package face;
+
+import org.opencv.core.*;
+import org.opencv.imgcodecs.Imgcodecs;
+import org.opencv.imgproc.Imgproc;
+import org.opencv.objdetect.*;
+
+import java.util.*;
+
+public final class Vision implements AutoCloseable {
+    public static final double MATCH = .50, REVIEW = .40;
+    private final FaceDetectorYN detector;
+    private final FaceRecognizerSF recognizer;
+    private final Landmarks landmarks;
+
+    static byte[] model(String name, String hash) throws Exception {
+        byte[] data = Filesafe.read(Filesafe.ROOT.resolve(name), 50_000_000);
+        if (!Filesafe.hash(data).equals(hash))
+            throw new SecurityException("Invalid model: " + name);
+        return data;
+    }
+
+    public Vision() throws Exception {
+        nu.pattern.OpenCV.loadLocally();
+        var yunet =
+                new MatOfByte(
+                        model(
+                                "face_detection_yunet_2023mar.onnx",
+                                "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"));
+        model(
+                "face_recognition_sface_2021dec.onnx",
+                "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79");
+        var empty = new MatOfByte();
+        try {
+            detector =
+                    FaceDetectorYN.create("onnx", yunet, empty, new Size(320, 320), .85f, .3f, 500);
+            recognizer =
+                    FaceRecognizerSF.create(
+                            Filesafe.ROOT.resolve("face_recognition_sface_2021dec.onnx").toString(),
+                            "");
+        } finally {
+            yunet.release();
+            empty.release();
+        }
+        landmarks = new Landmarks();
+    }
+
+    public void close() {
+        landmarks.close();
+    }
+
+    private static float[] unit(float[] v) {
+        double norm = Math.sqrt(dot(v, v));
+        if (!Double.isFinite(norm) || norm < 1e-6)
+            throw new IllegalArgumentException("Invalid vector");
+        for (int i = 0; i < v.length; i++) v[i] /= norm;
+        return v;
+    }
+
+    public static double dot(float[] a, float[] b) {
+        if (a.length != b.length) throw new IllegalArgumentException();
+        double sum = 0;
+        for (int i = 0; i < a.length; i++) sum += (double) a[i] * b[i];
+        return sum;
+    }
+
+    private float[] embedding(Mat aligned) {
+        Mat feature = new Mat();
+        try {
+            recognizer.feature(aligned, feature);
+            if (feature.total() != 128) throw new IllegalStateException();
+            float[] v = new float[128];
+            feature.get(0, 0, v);
+            return unit(v);
+        } finally {
+            feature.release();
+        }
+    }
+
+    private float[] vector(Mat frame, Landmarks.Face points) {
+        Mat image = new Mat(), faces = new Mat(), aligned = new Mat();
+        try {
+            int w = frame.cols(), h = frame.rows();
+            double scale = Math.min(720. / Math.max(w, h), Math.max(1., 256. / Math.min(w, h)));
+            Imgproc.resize(frame, image, new Size(), scale, scale);
+            detector.setInputSize(image.size());
+            detector.detect(image, faces);
+            if (faces.rows() != 1 || !Core.checkRange(faces)) return null;
+            float[] box = new float[4];
+            faces.get(0, 0, box);
+            if (Math.min(box[2], box[3]) < 40) return null;
+            if (points != null) {
+                double x = points.x()[1] * scale, y = points.y()[1] * scale;
+                if (x <= box[0] || x >= box[0] + box[2] || y <= box[1] || y >= box[1] + box[3])
+                    return null;
+            }
+            recognizer.alignCrop(image, faces, aligned);
+            float[] first = embedding(aligned);
+            Core.flip(aligned, aligned, 1);
+            float[] second = embedding(aligned);
+            for (int i = 0; i < 128; i++) first[i] += second[i];
+            return unit(first);
+        } finally {
+            image.release();
+            faces.release();
+            aligned.release();
+        }
+    }
+
+    public static Mat decode(byte[] jpeg) {
+        var bytes = new MatOfByte(jpeg);
+        try {
+            return Imgcodecs.imdecode(bytes, Imgcodecs.IMREAD_COLOR);
+        } finally {
+            bytes.release();
+        }
+    }
+
+    public float[] candidate(byte[] jpeg) {
+        Mat photo = decode(jpeg);
+        try {
+            return photo.empty() ? null : vector(photo, null);
+        } finally {
+            photo.release();
+        }
+    }
+
+    public float[] reference(byte[] jpeg) {
+        var v = candidate(jpeg);
+        if (v == null) throw new IllegalArgumentException("Invalid reference");
+        return v;
+    }
+
+    static boolean pose(char pose, Map<String, Float> scores) {
+        float left = scores.getOrDefault("eyeBlinkLeft", -1f),
+                right = scores.getOrDefault("eyeBlinkRight", -1f);
+        float jaw = scores.getOrDefault("jawOpen", -1f),
+                l = scores.getOrDefault("mouthSmileLeft", -1f),
+                r = scores.getOrDefault("mouthSmileRight", -1f);
+        for (float v : new float[] {left, right, jaw, l, r}) if (!(v >= 0 && v <= 1)) return false;
+        if (pose == 'E') return Math.min(left, right) >= .6 && jaw < .2;
+        if (Math.max(left, right) > .3) return false;
+        return switch (pose) {
+            case 'M' -> jaw >= .4;
+            case 'S' -> Math.min(l, r) >= .5 && jaw < .2;
+            case 'N' -> jaw < .2 && Math.max(l, r) < .35;
+            default -> false;
+        };
+    }
+
+    private static float[] signature(Mat gray) {
+        Mat small = new Mat();
+        try {
+            Imgproc.resize(gray, small, new Size(48, 48), 0, 0, Imgproc.INTER_AREA);
+            byte[] data = new byte[48 * 48];
+            small.get(0, 0, data);
+            float[] v = new float[data.length];
+            float mean = (float) Core.mean(small).val[0];
+            for (int i = 0; i < data.length; i++) v[i] = (data[i] & 255) - mean;
+            return unit(v);
+        } finally {
+            small.release();
+        }
+    }
+
+    private static Rect bounds(Landmarks.Face f) {
+        float x = Float.MAX_VALUE, y = x, right = 0, bottom = 0;
+        for (int i = 0; i < f.x().length; i++) {
+            x = Math.min(x, f.x()[i]);
+            y = Math.min(y, f.y()[i]);
+            right = Math.max(right, f.x()[i]);
+            bottom = Math.max(bottom, f.y()[i]);
+        }
+        return new Rect((int) x, (int) y, (int) right - (int) x, (int) bottom - (int) y);
+    }
+
+    private static String quality(Mat gray, Landmarks.Face f, Rect b) {
+        if (b.x < 4
+                || b.y < 4
+                || b.x + b.width >= gray.cols() - 4
+                || b.y + b.height >= gray.rows() - 4) return "얼굴 전체를 화면 중앙에 맞춰주세요";
+        if (Math.min(b.width, b.height) < 120) return "가까이 이동하세요";
+        float[] x = f.x(), y = f.y();
+        double span = Math.abs(x[263] - x[33]), dy = y[1] - (y[33] + y[263]) / 2;
+        if (span < 50
+                || Math.abs(y[263] - y[33]) > .18 * span
+                || Math.abs(x[1] - (x[33] + x[263]) / 2) > .23 * span
+                || dy <= .12 * span
+                || dy >= .8 * span) return "정면을 보세요";
+        Mat crop = gray.submat(b), mask = new Mat(), small = new Mat(), lap = new Mat();
+        var mean = new MatOfDouble();
+        var std = new MatOfDouble();
+        try {
+            double level = Core.mean(crop).val[0];
+            Core.inRange(crop, new Scalar(10), new Scalar(245), mask);
+            if (level < 55 || level > 205 || Core.countNonZero(mask) < crop.total() * .82)
+                return "조명을 조절하세요";
+            Imgproc.resize(crop, small, new Size(160, 160));
+            Imgproc.Laplacian(small, lap, CvType.CV_64F);
+            Core.meanStdDev(lap, mean, std);
+            return Math.pow(std.toArray()[0], 2) < 35 ? "초점을 맞춰주세요" : null;
+        } finally {
+            crop.release();
+            mask.release();
+            small.release();
+            lap.release();
+            mean.release();
+            std.release();
+        }
+    }
+
+    public final class Sequence {
+        private final List<float[]> signatures = new ArrayList<>();
+        private final boolean enroll;
+        private float[] reference;
+        private byte[] jpeg;
+        private Size size;
+
+        public Sequence(float[] reference) {
+            enroll = reference == null;
+            this.reference = reference;
+        }
+
+        public byte[] portrait() {
+            if (signatures.size() != 9 || jpeg == null) throw new IllegalStateException();
+            return jpeg;
+        }
+
+        public String accept(Mat frame, char expected) {
+            if (frame.empty()
+                    || Math.max(frame.cols(), frame.rows()) > 720
+                    || signatures.size() >= 9
+                    || size != null && !size.equals(frame.size())) return "화면 크기 오류";
+            var points = landmarks.detect(frame);
+            if (points == null || !pose(expected, points.scores()))
+                return "한 명만 화면에 들어와 표정을 따라 하세요";
+            Mat gray = new Mat();
+            try {
+                Imgproc.cvtColor(frame, gray, Imgproc.COLOR_BGR2GRAY);
+                Rect box = bounds(points);
+                if (enroll) {
+                    String hint = quality(gray, points, box);
+                    if (hint != null) return hint;
+                }
+                float[] sig = signature(gray);
+                for (var old : signatures) if (dot(sig, old) > .9999) return "반복 영상 감지";
+                var v = vector(frame, points);
+                if (v == null) return "얼굴을 확인하세요";
+                if (reference == null) {
+                    int x = Math.max(0, box.x - 12), y = Math.max(0, box.y - 12);
+                    var crop =
+                            frame.submat(
+                                    y,
+                                    Math.min(frame.rows(), box.y + box.height + 12),
+                                    x,
+                                    Math.min(frame.cols(), box.x + box.width + 12));
+                    var bytes = new MatOfByte();
+                    try {
+                        if (!Imgcodecs.imencode(".jpg", crop, bytes))
+                            throw new IllegalStateException();
+                        jpeg = bytes.toArray();
+                        reference = reference(jpeg);
+                    } finally {
+                        crop.release();
+                        bytes.release();
+                    }
+                }
+                if (!(dot(reference, v) > MATCH)) return "동일인 확인 실패";
+                size = frame.size();
+                signatures.add(sig);
+                return null;
+            } finally {
+                gray.release();
+            }
+        }
+    }
+
+    public void check() {
+        Mat blank = Mat.zeros(320, 320, CvType.CV_8UC3),
+                aligned = Mat.zeros(112, 112, CvType.CV_8UC3);
+        try {
+            vector(blank, null);
+            embedding(aligned);
+            landmarks.detect(blank);
+        } finally {
+            blank.release();
+            aligned.release();
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        try (var engine = new Vision()) {
+            engine.check();
+            System.out.println("AI ready");
+        }
+    }
+}

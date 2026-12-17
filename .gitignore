@@ -9,3 +9,4 @@ __pycache__/
 /lib/*.jar
 /fracs/face_landmarker.task
 /fracs/*.onnx
+/lib/*.dylib
