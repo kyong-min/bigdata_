@@ -1,28 +1,30 @@
-# 사원 얼굴 인증과 출입 관리
+# Employee Face Authentication and Access Management
 
-Java 21, Swing, RMI, JDBC, MySQL 기반 사내 출입 인증 프로젝트입니다. 인증과 등록, 관리자 화면, 상태 감시, 백업을 Java에서 실행합니다. 카메라와 AI 추론은 OpenCV 및 MediaPipe 네이티브 라이브러리를 사용합니다. 물리적 출입문 제어는 포함하지 않습니다.
+This Java 21 application handles webcam authentication, face enrollment, access administration, service monitoring, and backups. It uses Swing, RMI, JDBC, and MySQL, with native OpenCV and MediaPipe libraries for camera capture and inference. Physical door control is outside the scope of this project.
 
-## 실행 환경
+## Environment
 
-현재 검증 대상은 Apple Silicon macOS입니다. Eclipse에서 기존 프로젝트를 가져오고 JavaSE-21을 지정합니다. 프로젝트 루트를 작업 디렉터리로 사용합니다. JDK 24에서도 `--release 21`로 빌드했습니다. CLI는 macOS의 java_home에서 21 이상을 찾습니다.
+The tested platform is macOS on Apple Silicon. In Eclipse, import the existing project, select JavaSE-21, and set the working directory to the repository root. The project also builds on JDK 24 with `--release 21`. The command-line launcher uses macOS `java_home` to find JDK 21 or later.
 
-| 경로 | 기능 |
+| Path | Purpose |
 |---|---|
-| src/client, src/server, src/interface_, src/launcher | 웹캠 인증, 로컬 RMI, 잠금과 출입 기록 |
-| src/face | 모델 검증, 얼굴 특징, 생체 감지, 암호화, 오프라인 평가 |
-| src/registration | 상호 TLS API, 등록 단말과 검토 창, 이관·복구 |
-| src/admin, src/ops | 권한 GUI, 상태 점검, 경고, 백업과 launchd 설정 생성 |
-| src/util, DB | 공통 검증과 JDBC, 스키마 및 운영 가이드 |
-| tests/java, tests | Java 테스트 및 격리 MySQL 실행 도구 |
-| fracs | 모델 3개와 지점별 암호화 dataset |
+| `src/client`, `src/server`, `src/interface_`, `src/launcher` | Webcam authentication, local RMI, account lockouts, and access logs |
+| `src/face` | Model validation, face embeddings, liveness checks, encryption, and offline evaluation |
+| `src/registration` | Mutual TLS API, enrollment station, review dialogs, migration, and recovery |
+| `src/admin`, `src/ops` | Access management GUI, health checks, alerts, backups, and launchd configuration |
+| `src/util`, `DB` | Shared validation, JDBC utilities, database schema, and operations guides |
+| `tests/java`, `tests` | Java tests and scripts for isolated MySQL instances |
+| `fracs` | Three model files and the encrypted enrollment dataset for each branch |
 
-### 의존성
+### Dependencies
 
-대용량 파일과 JAR는 Git에서 제외합니다. [파일 체크섬](dependencies.sha256)을 기준으로 아래 파일을 준비합니다. 이 작업 공간에는 모두 준비되어 있습니다.
+Git excludes the JARs, native library, and model files. After cloning, prepare the files listed in the [SHA-256 manifest](dependencies.sha256).
 
-- lib에 MySQL Connector/J 9.3.0, HikariCP 6.3.0, slf4j-api와 slf4j-jdk14 2.0.17, Gson 2.13.1, JNA 5.16.0을 둡니다. OpenPnP OpenCV 4.9.0-0 JAR는 기존 파일명 `opencv-test.jar`를 사용합니다.
-- lib/libmediapipe.dylib는 MediaPipe 1.4.0 macOS arm64 패키지의 `mediapipe/tasks/c/libmediapipe.dylib`입니다. 해당 wheel을 ZIP으로 열어 파일만 추출할 수 있습니다. [Landmarks.java](src/face/Landmarks.java)는 C 구조체 배치가 달라질 수 있어 지정된 바이너리 해시만 허용합니다. 다른 버전이나 OS로 바꿀 때는 ABI와 동작을 다시 검증해야 합니다.
-- fracs에 [YuNet](https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx), [SFace](https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx), [face_landmarker.task](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task)를 둡니다.
+- Place MySQL Connector/J 9.3.0, HikariCP 6.3.0, slf4j-api and slf4j-jdk14 2.0.17, Gson 2.13.1, and JNA 5.16.0 in `lib/`. Save the OpenPnP OpenCV 4.9.0-0 JAR as `lib/opencv-test.jar`.
+- Open the MediaPipe 1.4.0 macOS arm64 wheel as a ZIP archive and extract `mediapipe/tasks/c/libmediapipe.dylib` to `lib/libmediapipe.dylib`. [Landmarks.java](src/face/Landmarks.java) accepts only the pinned binary hash because C structure layouts can change. Revalidate the native ABI and application behavior before changing versions or platforms.
+- Place [YuNet](https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx), [SFace](https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx), and [face_landmarker.task](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) in `fracs/`.
+
+Verify the files, build the project, check the models, and run the test suite.
 
 ```sh
 shasum -a 256 -c dependencies.sha256
@@ -31,9 +33,9 @@ shasum -a 256 -c dependencies.sha256
 bash tests/java.sh
 ```
 
-### 주요 진입점
+### Application entry points
 
-실행 전에 DB·키·인증서 설정을 확인하세요. 운영 폴더에서 테스트 서버를 시작하지 마세요. 퇴사 자료 자동 폐기가 실행됩니다.
+Verify the database, keys, and certificates before starting a service. **Never start a test server in a production directory. Startup triggers automatic deletion of former employees’ face files.**
 
 ```sh
 ./java.sh server.ServerMain --check
@@ -44,9 +46,9 @@ bash tests/java.sh
 ./java.sh ops.Monitor gui
 ```
 
-등록 서비스와 단말은 서로 다른 계정과 환경에서 실행합니다. [등록 API 설정](DB/registration_api.md), [운영 감시](DB/api_operations.md), [백업과 복구](DB/backup.md)를 참고하세요. 운영 전환 시 예전 예약 작업은 Java 진입점으로 다시 생성해야 합니다.
+Run the enrollment service and station under separate accounts in separate environments. See [Enrollment API setup](DB/registration_api.md), [Service monitoring](DB/api_operations.md), and [Backup and recovery](DB/backup.md). Recreate legacy scheduled jobs with the Java entry points during migration.
 
-### 데이터베이스 준비
+### Database setup
 
 1. Initialize the schema and add a synthetic test employee. The bootstrap creates missing tables and preserves existing rows.
 
@@ -65,15 +67,15 @@ bash tests/java.sh
    | `EMPLOYEE_DB_USER` | Defaults to `project_user` |
    | `EMPLOYEE_DB_URL` | Defaults to `jdbc:mysql://localhost:3306/employee_access_db`. JDBC connect and socket timeouts default to 5 seconds. |
 
-## 재직 상태와 출입 권한 관리
+## Employment status and access permissions
 
-재직(ACTIVE)과 출입 허용(ALLOW)이 모두 필요합니다. 상태 미지정, 휴직(LEAVE), 퇴사(RESIGNED), 출입 정지(DENY)는 출입을 차단합니다. 인증 서버는 얼굴 비교 전과 결과를 저장하는 트랜잭션 안에서 다시 확인합니다. 권한 거부는 얼굴 불일치 횟수에 더하지 않습니다. 권한 허용은 기존 인증 실패 잠금을 해제하지 않습니다.
+Access requires both `ACTIVE` employment status and an explicit `ALLOW` decision. An unset status, `LEAVE`, `RESIGNED`, or `DENY` blocks access. The server checks eligibility before face matching and again in the transaction that records the result. A policy denial does not count as a failed match. Granting access leaves any existing lockout in effect.
 
-### 설치 및 전환
+### Installation and migration
 
-MySQL 8.0.29 이상에서 mysql 클라이언트로 실행합니다. 새 DB에는 `DB/employee_access_db.sql`에 포함돼 있습니다. 기존 DB에서는 잠금 테이블 적용 후 `DB/upgrade_employee_access.sql`을 실행합니다. 기존 사원번호 열의 문자셋과 정렬 규칙이 일치해야 합니다. 프로시저 소유자는 유지되는 배포 계정을 사용합니다. 같은 이름의 기존 프로시저는 교체하지 않습니다.
+Use the MySQL client with MySQL 8.0.29 or later. New installations include the policy tables in `DB/employee_access_db.sql`. For existing databases, install the lockout table first, then run `DB/upgrade_employee_access.sql`. Match the character set and collation of the existing employee ID column. Use a persistent deployment account as the procedure owner. The script preserves existing procedures with the same name.
 
-실제 서비스 계정과 개인별 권한 관리자 계정에 맞게 아래 예시를 조정합니다. 얼굴 등록용 OS 그룹은 출입 권한 변경 권한을 부여하지 않습니다. 인증 서버에는 관리 프로시저 실행이나 정책 쓰기 권한을 주지 않습니다.
+Adapt these grants to the service account and each administrator’s individual account. Membership in the enrollment OS group grants no access policy privileges. Keep policy writes and administrative procedure execution disabled for the authentication server.
 
 ```sql
 USE employee_access_db;
@@ -84,94 +86,93 @@ GRANT SELECT ON employee_access_db.employee_access TO 'access_admin'@'localhost'
 GRANT SELECT ON employee_access_db.employee_access_history TO 'access_admin'@'localhost';
 ```
 
-**새 서버로 전환하기 전에** 인사 명부와 대조해 기존 사원별 상태 및 허용 여부를 지정합니다. 기존 서버는 이 정책을 검사하지 않으므로 전환 중 출입을 별도 통제합니다. 다음 조회는 사원 조회 권한이 있는 배포 담당자가 실행합니다.
+**Before switching servers**, reconcile every employee’s status and permissions with the HR roster. Arrange separate access controls during migration because the old server skips these checks. A deployment operator with employee read privileges can count missing assignments with this query.
 
 ```sql
 SELECT COUNT(*) AS unassigned FROM employinfo e
 LEFT JOIN employee_access p ON p.emp_id=e.emp_id WHERE p.emp_id IS NULL;
 ```
 
-### 관리자 명령
+### Administrative commands
 
-개인별 DB 계정으로 별도 연결에서 실행합니다. 각 호출은 자체 트랜잭션으로 변경 전후 상태, 접속 계정, 사유와 시간을 함께 저장합니다. 사번 대소문자는 DB와 일치해야 합니다. 사유에 민감한 인사 정보를 입력하지 마세요.
+Use a dedicated connection with your individual database account. Each call runs in its own transaction and records the previous and new states, account, reason, and timestamp. Match the case of the employee ID exactly. Keep sensitive HR details out of the reason field.
 
-데모 사원의 최초 출입 승인 예시입니다.
+Grant initial access to the demo employee and check the resulting history.
 
 ```sql
-CALL manage_employee_access('demo01','ACTIVE','입사 확인');
-CALL manage_employee_access('demo01','ALLOW','출입 승인');
+CALL manage_employee_access('demo01','ACTIVE','Employment verified');
+CALL manage_employee_access('demo01','ALLOW','Access approved');
 SELECT * FROM employee_access WHERE emp_id='demo01';
 SELECT * FROM employee_access_history WHERE emp_id='demo01' ORDER BY change_id DESC;
 ```
 
-| 작업 | 명령 예시와 결과 |
-| --- | --- |
-| 일시 정지 | `CALL manage_employee_access('demo01','DENY','출입 정지');` 재직 상태 유지 |
-| 휴직 | `CALL manage_employee_access('demo01','LEAVE','휴직 발령');` 허용 해제 |
-| 복직 | `CALL manage_employee_access('demo01','ACTIVE','복직 확인');` 이후 ALLOW 별도 실행 |
-| 퇴사 | `CALL manage_employee_access('demo01','RESIGNED','퇴사 발령');` 해당 사번 재활성화 차단 |
+| Action | Example | Effect |
+|---|---|---|
+| Suspend access | `CALL manage_employee_access('demo01','DENY','Access suspended');` | Preserves employment status |
+| Start leave | `CALL manage_employee_access('demo01','LEAVE','Leave started');` | Revokes access |
+| Return from leave | `CALL manage_employee_access('demo01','ACTIVE','Return verified');` | Requires a separate `ALLOW` call |
+| Record departure | `CALL manage_employee_access('demo01','RESIGNED','Employment ended');` | Permanently blocks reactivation of this ID |
 
-### 관리자 화면
+### Administrator GUI
 
-Eclipse에서 `admin.AccessAdmin`을 Java Application으로 실행합니다. 서버와 같은 `EMPLOYEE_DB_URL`을 설정하고 위 권한을 가진 개인별 MySQL 계정으로 로그인합니다. 비밀번호를 파일에 저장하지 않습니다. 다른 계정으로 로그인하려면 창을 닫고 다시 실행하세요.
+Run `admin.AccessAdmin` as a Java Application in Eclipse. Set the same `EMPLOYEE_DB_URL` as the server and sign in with your individual MySQL account using the grants above. The GUI does not save passwords to disk. Close and reopen it to switch accounts.
 
-1. 사번, 이름 또는 부서를 검색하고 행을 클릭합니다. 열 제목으로 정렬할 수 있습니다.
-2. 변경 사유를 입력하면 가능한 작업만 활성화됩니다. 복직 후에는 출입 허용을 별도로 처리합니다.
-3. 퇴사 처리는 사번 재입력이 필요합니다. 퇴사는 되돌릴 수 없으며 재입사 시 새 사번으로 등록합니다. 처리 중 연결이 끊겼다면 새로고침으로 결과를 먼저 확인합니다.
+1. Search by employee ID, name, or department. Click a row to select it or a column header to sort.
+2. Enter a reason to enable the available actions. Grant access separately when an employee returns from leave.
+3. Re-enter the employee ID to confirm departure. **This action is irreversible.** Use a new ID for a rehire. If the connection drops during an update, refresh and check the result before retrying.
 
-### 퇴사자 얼굴 파일 자동 폐기
+### Automatic deletion of former employees’ face files
 
-서버 실행 전 DB와 등록 폴더가 같은 환경인지 확인합니다. **서버가 시작되면 기존 퇴사자 파일도 삭제합니다.** 관리 화면과 SQL 모두 퇴사가 커밋되는 순간 출입이 차단됩니다. 서버는 시작 시점과 이후 30초 간격으로 퇴사 및 차단 상태인 사번을 조회해 로컬 `fracs/dataset`의 해당 `.face`, `.jpg`를 삭제합니다. 서버가 꺼져 있으면 다음 기동 시 처리합니다. 점검 전용 `--check`에서는 삭제하지 않습니다.
+Confirm that the database and enrollment directory belong to the same environment. **Startup also deletes files for previously recorded departures.** Access ends when the departure transaction commits through either SQL or the GUI. At startup and every 30 seconds, the server looks up IDs marked as resigned with access denied and deletes their local `.face` and `.jpg` files from `fracs/dataset`. If the server is offline, cleanup resumes at the next startup. Check-only mode (`--check`) skips deletion.
 
-삭제 실패 시 서버 경고 로그를 확인하세요. 다음 주기에 재시도합니다. 심볼릭 링크는 따라가지 않습니다. 기동 전 등록 파일 검사가 실패하면 원인을 해결해야 자동 폐기가 작동합니다. 서비스 계정에 대상 디렉터리의 파일 삭제 권한이 필요합니다. POSIX에서 디렉터리 쓰기 권한은 파일 생성도 허용하므로 전용 서비스 계정과 접근 제어를 사용합니다. 테스트는 반드시 임시 DB와 격리된 등록 폴더를 함께 사용합니다.
+Check server warnings for deletion failures. The server retries on the next cycle and skips symbolic links. Resolve any enrollment file validation errors that prevent startup before cleanup can run. The service account needs permission to delete files in the target directory. POSIX directory write access also allows file creation, so use a dedicated service account and restrict access. Always pair a temporary test database with an isolated enrollment directory.
 
-폐기는 파일 시스템의 일반 삭제입니다. 백업, 스냅샷, 별도 검증 데이터, 다른 장비의 사본에는 별도 보관·폐기 정책을 적용합니다. 사원 정보와 출입·변경 이력은 보존합니다.
+Cleanup uses ordinary file deletion. Apply separate retention and disposal policies to backups, snapshots, evaluation data, and copies on other devices. Employee records, access logs, and change history are retained.
 
-## 시작 전 자가진단
+## Startup checks
 
-프로젝트 루트에서 실행합니다. Eclipse에서 메인 클래스는 `server.ServerMain`이며 아래 옵션을 Program arguments에 입력합니다.
+Run from the repository root. In Eclipse, use `server.ServerMain` as the main class and enter the options under **Program arguments**.
 
-| 실행 옵션 | 동작 |
-| --- | --- |
-| `--check --prompt` | 서비스 계정 암호를 창에서 한 번 입력해 점검하고 종료 |
-| `--check` | 설정된 계정으로 점검하고 종료 |
-| `--prompt` | 암호 입력 후 점검을 통과하면 서버 시작 |
-| 옵션 없음 | 설정된 계정으로 점검을 통과하면 서버 시작 |
+| Options | Behavior |
+|---|---|
+| `--check --prompt` | Prompt once for the service password, run checks, and exit |
+| `--check` | Check the configured credentials and dependencies, then exit |
+| `--prompt` | Prompt for the password and start the server if checks pass |
+| None | Start the server if checks pass with the configured credentials |
 
-일회 입력, 비밀번호 파일, 환경변수 순으로 사용합니다. 파일을 지정한 경우 읽기 오류가 발생하면 기동을 중단합니다. JDBC 주소에 비밀번호를 넣지 마세요. `util.DBTest`는 DB만 검사합니다. `launcher.SystemLauncher`도 인증 서버 시작 전에 자동 검사합니다.
+The server tries the interactive password, password file, and environment variable in that order. An unreadable configured password file stops startup. Keep passwords out of JDBC URLs. Use `util.DBTest` for database checks only. The combined launcher, `launcher.SystemLauncher`, runs checks automatically before starting the authentication server.
 
-- DB는 서비스 계정으로 연결하고 쓰기 가능 여부, 필수 테이블과 열, InnoDB 사용 여부를 확인합니다. 일반 EXPLAIN으로 SQL 권한을 검사하며 출입 기록이나 잠금 정보를 생성하지 않습니다. 실제 커밋 성공을 보장하지는 않습니다.
-- 1045는 계정·비밀번호·접속 호스트, 1142/1143은 권한, 1146/1054는 테이블·열 설정을 점검합니다. 서버에는 서비스 계정을 사용합니다.
-- Java 인증 작업은 암호화 키 접근, 검출기 로딩, 생체 감지 모델 추론, 등록 파일 복호화를 검사합니다. 등록 자료가 없으면 경고하고 계속합니다. 이 경우 키가 기존 자료와 일치하는지는 확인할 수 없습니다. 모델 오류, 키 오류, 손상된 등록 파일, 45초 시간 초과 시 서버가 시작되지 않습니다.
-- 점검 전용 모드에서는 포트와 웹캠을 열지 않습니다. 실제 서버 실행 시 포트 사용 중 오류가 발생할 수 있습니다.
+- The service account checks database writability, required tables and columns, and InnoDB usage. Plain `EXPLAIN` checks SQL privileges without creating access or lockout records. A successful check cannot guarantee that a later commit will succeed.
+- For MySQL error 1045, check the account, password, and connecting host. For 1142 or 1143, check grants. For 1146 or 1054, check tables and columns. Run the server with the service account.
+- The Java matcher checks key access, detector loading, liveness inference, and enrollment file decryption. An empty dataset produces a warning because the key cannot be verified against existing files. Model errors, key errors, damaged enrollment files, or a 45-second timeout prevent startup.
+- Check-only mode leaves ports and the webcam closed. A port conflict can still prevent the actual server from starting.
 
 ## Run the demo
 
 1. Set the working directory to the repository root and run `server.ServerMain` in Eclipse. Wait for `Server is ready`. The clients look up `AuthService` locally on port 1099. The registry and service listen on IPv4 loopback (`127.0.0.1`). Client sockets allow up to three seconds to connect and 45 seconds of inactivity while reading a response. A client timeout does not cancel an operation already running on the server.
-2. Run `client.ClientMain` or start both components with `launcher.SystemLauncher`. Enter the employee ID and press 촬영 시작. Hold each expression until the beep. Standard prompts total 9 seconds (1.2 seconds for setup and each action, 0.75 seconds for each neutral return). Select 천천히 촬영 for 15.3 seconds. Camera startup, frame timing and server processing add to these durations. Enable sound for the eyes-closed prompt. File arguments are rejected.
+2. Run `client.ClientMain` or start both components with `launcher.SystemLauncher`. Enter the employee ID and press **Start capture**. Hold each expression until the beep. Standard prompts total 9 seconds (1.2 seconds for setup and each action, 0.75 seconds for each neutral return). Select **Slow capture** for 15.3 seconds. Camera startup, frame timing and server processing add to these durations. Enable sound for the eyes-closed prompt. File arguments are rejected.
 3. Check `accesslog` after completing a challenge. Successful matches and rejections for registered employees are recorded as `success` and `fail`. The database supplies the timestamp. Unknown IDs return a rejection without an employee log row. Missing or unreadable enrollment images produce a service error without incrementing the employee lockout counter. Infrastructure and audit-write failures appear as errors in the client.
 
 The webcam client encodes JPEGs in memory. The server accepts up to 5 MiB total per sequence, runs up to four requests concurrently, and gives each matcher process 15 seconds to finish. The server requires both an exact response line (True or False) and the corresponding exit code.
 
+## Persistent lockouts for existing databases
 
-## 기존 DB에 잠금 유지 기능 적용
-
-1. 서버 교체 전에 관리자 계정으로 기존 DB에 `DB/upgrade_auth_lockout.sql`을 실행합니다. 기존 행을 지우지 않고 잠금 테이블만 추가합니다. 기존 `employinfo.emp_id` 문자셋과 정렬 규칙이 새 외래 키 열과 일치해야 합니다.
-2. 실제 서비스 계정과 호스트에 맞춰 아래 권한을 추가한 후 새 서버를 배포합니다. 테이블이나 권한이 없으면 인증은 오류로 중단됩니다.
+1. Before replacing the server, run `DB/upgrade_auth_lockout.sql` on the existing database as an administrator. It adds the lockout table and preserves existing rows. The new foreign key column must match the character set and collation of `employinfo.emp_id`.
+2. Adjust the following grant for the service account and host before deploying the new server. Authentication stops with an error if the table or privileges are missing.
 
    ```sql
    GRANT SELECT, INSERT, UPDATE ON employee_access_db.auth_lockout TO 'project_user'@'localhost';
    ```
 
-3. 이전 버전의 메모리 상태는 자동 이관되지 않습니다. 최초 전환 시 필요한 경우 기존 인증 요청을 중지하고 10분의 실패 집계 기간이 지난 뒤 전환합니다. 이후에는 DB에 커밋된 상태가 유지됩니다. 모든 서버가 같은 쓰기 DB를 사용해야 합니다.
+3. The upgrade cannot import the previous server’s in-memory state. If necessary, pause authentication requests for the full ten-minute failure window before the first switch. Committed state persists after migration. All servers must use the same writable database.
 
-최근 실패 시각 4개와 잠금 만료 시각은 DB 기준 유닉스 마이크로초로 저장됩니다. 10분 이내 5번째 실패 때 누적을 비우고 5분 동안 잠급니다. 잠긴 동안의 요청은 잠금을 연장하지 않습니다. 성공하면 실패 기록을 초기화합니다. 잠금 상태 갱신과 출입 기록은 한 트랜잭션으로 커밋됩니다. DB 오류로 롤백된 시도는 집계되지 않습니다.
+The database stores the four most recent failure timestamps and the lockout expiry in Unix microseconds using database time. A fifth failure within ten minutes clears the failure count and locks the ID for five minutes. Requests during a lockout leave its expiry unchanged. A successful match resets the failure history. Lockout updates and access logs commit together. Rolled-back attempts do not count.
 
 ## Database operation
 
 The server reuses up to four JDBC connections. Lookup and audit writing each borrow a connection and return it immediately. Face matching runs without a borrowed connection. Waiting for a connection and executing a statement each have a five-second timeout. If the audit insert fails, the client receives a service error. An insert is never retried automatically because a lost response can leave the commit outcome unknown.
 
-On an existing database initialized using the original dump, run `DB/upgrade_accesslog_index.sql` once to replace the employee-only index with `(emp_id, access_time, log_id)`. The bootstrap already creates this index for a new database. Use an authorized reader account for the corresponding history query:
+On an existing database initialized using the original dump, run `DB/upgrade_accesslog_index.sql` once to replace the employee-only index with `(emp_id, access_time, log_id)`. The bootstrap already creates this index for a new database. Use an authorized reader account for the following history query.
 
 ```sql
 SELECT log_id, access_time, access_result
@@ -180,7 +181,6 @@ WHERE emp_id = 'demo01'
 ORDER BY access_time DESC, log_id DESC
 LIMIT 50;
 ```
-
 
 ## Security checks
 
@@ -196,72 +196,75 @@ The server binds a random token to the employee and four random actions (close b
 
 This is an experimental expression check. There are only 81 possible action sequences. Frames are sampled independently and the camera source is unauthenticated. Edited sequences, replay and real-time synthesis remain possible. Keep the workstation controlled and require a separate factor. Before enabling physical access, measure genuine rejection and attack acceptance with consenting participants, different lighting, glasses, printed photos and screen replays. Test accessibility and provide a supervised alternative. Run pilots away from production locks.
 
-## 얼굴 등록 관리자 권한
+## Enrollment operator permissions
 
-관리자가 지정한 개인별 OS 계정만 전용 그룹 `fracs-enrollers`에 추가합니다. 공용 키오스크 계정과 인증 서버 계정에는 등록 권한을 부여하지 않습니다. 사번 입력은 등록 대상 지정에만 사용합니다. 등록 담당자는 신분증과 인사 명부로 본인과 사번을 별도 확인합니다.
+Add only individually approved OS accounts to the dedicated `fracs-enrollers` group. Exclude shared kiosk accounts and the authentication server account. Entering an employee ID selects the enrollment record. The operator must independently verify the person and ID against an identity document and the HR roster.
 
-- macOS에서는 시스템 설정의 사용자 및 그룹에서 전용 그룹을 생성하고 승인된 계정을 추가합니다.
-- 그룹 변경 후 해당 사용자의 세션을 종료하고 다시 로그인합니다. 특히 권한 회수 시 기존 프로세스와 로그인 세션을 종료합니다. `id -Gn`로 계정의 권한을 확인합니다. 그룹이 없거나 확인할 수 없으면 등록, 키 초기화, JPG 이전과 원본 삭제가 차단됩니다. 기존 사진으로 인증하는 서버는 이 그룹에 가입할 필요가 없습니다.
-- `./java.sh registration.Enroll <사번>` 실행 전 [등록 DB 업그레이드와 권한](DB/face_registry.md)을 적용합니다. 재직자 조회 후 45초 안에 한 명만 정면에서 안내에 맞게 무표정, 눈 감기, 입 벌리기, 미소를 따라 합니다. 표정이 맞으면 자동 촬영하며 취소 버튼 또는 창 닫기로 중단합니다. 눈을 감는 동작은 잠시 감았다가 다시 뜹니다. 얼굴 전체가 화면 안에 들어오도록 거리를 조절합니다.
-- OS 계정 자체가 인증 수단입니다. 그룹 검사만으로 파일을 직접 변경하는 행위를 막을 수는 없습니다. 배포 코드와 상위 폴더는 시스템 관리자만 수정하도록 보호합니다. 일반 사용자의 파일 변경을 차단하고 서버 계정에는 등록 자료 조회 및 퇴사 파일 삭제에 필요한 권한만 부여합니다. POSIX에서 새 파일은 소유자 전용이므로 분리된 서버에서는 배포 시 서비스 계정 전용 읽기 사본과 별도 키를 준비합니다. 키 내용은 등록 환경과 같아야 합니다. 일반 사용자는 키와 등록 폴더에 접근할 수 없도록 설정합니다.
+- On macOS, create the group and add approved accounts under **Users & Groups** in System Settings.
+- After a membership change, sign out and back in. When revoking access, terminate existing processes and sessions. Verify membership with `id -Gn`. If the group is missing or membership cannot be verified, the application blocks enrollment, key initialization, JPG migration, and original file deletion. The authentication server can use existing portraits without group membership.
+- Apply the [registry database upgrades and grants](DB/face_registry.md) before running `./java.sh registration.Enroll <employee-id>`. After the active employee lookup, one person must face the camera and complete the prompts within 45 seconds. Keep the entire face in frame. Follow the prompts for a neutral face, closed eyes, open mouth, and smile. Briefly close and reopen both eyes when requested. Capture happens automatically when the expression matches. Cancel or close the window to stop.
+- The OS account identifies the operator. Group checks alone cannot prevent direct file changes. Restrict write access to deployed code and parent directories to system administrators. Give the server only the access needed to read enrollment data and delete files for former employees. New POSIX files are owner-only. For a separate server, provision a service-account-only read copy and a separate copy of the same key. Deny ordinary users access to both the key and enrollment directory.
 
-## 지점 통합 등록 및 승인 이력
+## Cross-branch enrollment and approval history
 
-[설치 및 운영 절차](DB/face_registry.md)를 먼저 적용합니다. 신규 등록은 [상호 TLS 중앙 등록 API](DB/registration_api.md)를 사용합니다. 등록 단말에서 중앙 DB 설정과 중앙 키를 제거하세요. JPG 이전은 중앙 유지보수 환경에서 수행합니다. 일반 얼굴 인증은 기존에 배포된 로컬 파일을 계속 사용합니다.
+Follow the [registry setup and operations guide](DB/face_registry.md) first. New enrollments use the [central enrollment API with mutual TLS](DB/registration_api.md). Remove central database settings and the central encryption key from enrollment stations. Run JPG migration in the central maintenance environment. Routine authentication continues to use deployed local files.
 
-관리자 화면에서 사원을 선택하고 **예외 승인 이력**을 누르면 해당 사번이 신규 등록자 또는 비교 후보였던 최근 100건을 확인할 수 있습니다. 퇴사자도 조회 가능합니다. 이력은 조회 전용이며 사진을 표시하지 않습니다.
+Select an employee in the administrator GUI and open **Exception approval history** to view the latest 100 entries where the employee was the applicant or a comparison candidate. Former employees remain searchable. The history is read-only and contains no displayed photos.
 
-## 동일인 중복 등록 검토
+## Duplicate enrollment review
 
-등록 담당자는 프로젝트 루트에서 `./java.sh registration.Enroll <사번>`을 사용합니다. 검토용 Swing 창은 등록 프로세스 안에서 실행합니다. 일반 인증 과정에서는 다른 사원의 사진을 불러오지 않습니다.
+From the repository root, run `./java.sh registration.Enroll <employee-id>`. The enrollment process opens the Swing review dialogs. Routine authentication never loads other employees’ portraits.
 
-1. 9장 모두 표정·품질·동일인 검사를 통과하면 카메라가 닫힙니다. 담당자가 첫 무표정 사진을 사원증, 인사 정보, 현장 본인과 대조하고 가림·선명도를 확인합니다. 두 확인란을 선택하고 120초 안에 진행하세요. 취소하거나 창을 닫으면 저장되지 않습니다. 암호화 저장 직전에 해당 폴더와 중앙 등록 목록의 SFace 특징을 메모리에서 비교합니다.
-2. 동일 사번(대소문자 차이 포함)은 거부합니다. 다른 사번의 최대 코사인 유사도가 0.40 미만이면 저장합니다. 점수는 확률이 아닙니다.
-3. 0.40 이상 0.50 미만은 **검토**입니다. 신규·기존 사진을 보면서 사번, 신분증, 명부를 대조합니다. 서로 다른 사람이 확실할 때만 확인란을 선택하고 다음 후보 또는 등록 버튼을 누릅니다. 기본 동작은 보류입니다.
-4. 0.50 이상이면 서버가 후보 사진을 반환하지 않고 **저장을 차단**합니다. 잘못된 차단은 담당자가 신원과 기존 등록을 확인한 후 새 사진으로 재시도합니다. 기존 사진은 변경하지 않습니다.
-5. 보류, Esc, 닫기, 후보당 120초 초과, 손상된 파일, 권한 해제, 검토 중 자료 변경 시 신규 사진을 저장하지 않습니다. 확정된 예외 승인만 중앙 이력에 남깁니다. 보류·취소는 승인 이력에 포함하지 않습니다. 검토 화면은 등록 담당자만 볼 수 있는 곳에서 사용하세요.
+1. The camera closes once all nine frames pass expression, quality, and identity checks. Compare the first neutral portrait with the employee badge, HR record, and person present. Check sharpness and facial visibility. Select both checkboxes and proceed within 120 seconds. Canceling or closing the window discards the enrollment. Before saving, the system compares SFace embeddings in memory against the local directory and central registry.
+2. An existing employee ID is rejected even if the letter case differs. If the highest cosine similarity to another ID is below 0.40, enrollment can proceed. Similarity scores are not probabilities.
+3. Scores from 0.40 up to but excluding 0.50 require **manual review**. Compare both portraits, IDs, identification documents, and roster entries. Only when the people are clearly different should you check the box and advance to the next candidate or complete enrollment. The default action is to defer.
+4. At 0.50 or above, the server **blocks enrollment** and withholds candidate photos. For a suspected false match, verify the identity and existing record before retrying with a new photo. Existing portraits remain unchanged.
+5. Deferring, pressing Esc, closing the window, exceeding 120 seconds per candidate, encountering damaged files, losing permissions, or detecting changes during review prevents saving. The central history records only confirmed exceptions. Keep the review screen visible only to authorized operators.
 
-기존 자료 점검은 `./java.sh registration.Maintenance audit`로 실행합니다. 중앙 등록 목록에서 의심되는 지점·사번 쌍과 유사도를 관리자 터미널에 표시하며 파일을 수정하지 않습니다. 출력을 일반 로그에 보관하지 마세요. JPG 이전은 의심 후보가 있으면 중단합니다. 검증 후 JPG 원본까지 정리해야 신규 등록이 가능합니다.
+Run `./java.sh registration.Maintenance audit` to inspect existing records. It prints suspected branch and employee ID pairs with similarity scores to the administrator’s terminal without modifying files. Keep this output out of general logs. JPG migration stops on suspected duplicates. Verify the migration and remove the original JPGs before enrolling new employees.
 
-한 폴더의 동시 등록은 OS 파일 잠금으로 거부합니다. 지점 간에는 중앙 DB에서 등록 직전 목록을 재확인하며 변경이 있으면 검사를 다시 시작해야 합니다. 신규 등록은 기존 인원수에 비례하고 전체 쌍 점검은 인원수의 제곱에 비례합니다. 기준은 시험용이며 사내 자료로 다시 평가하세요.
+An OS file lock prevents concurrent enrollments in one directory. Across branches, the central database rechecks the registry immediately before saving. Restart the review if records have changed. Enrollment time grows linearly with the number of records, while a full pairwise audit grows quadratically. Validate the pilot thresholds against representative employee data.
 
-## 등록 사진 암호화 및 키 관리
+## Enrollment encryption and key management
 
-등록 도구는 JPEG를 메모리에서 AES-256-GCM으로 암호화한 뒤 `fracs/dataset/<사번>.face`에 저장합니다. 인증 시 파일 버전과 사번을 함께 검증합니다. 파일명에 사번이 남습니다. 키 누락, 파일 변조 또는 복호화 실패 시 인증을 중단합니다. 운영 인증은 JPG를 읽지 않습니다.
+The enrollment tool encrypts JPEG data in memory with AES-256-GCM and saves it as `fracs/dataset/<employee-id>.face`. Authentication verifies the file version and employee ID. The filename exposes the ID. A missing key, tampering, or decryption failure stops authentication. Production authentication accepts no JPG enrollment files.
 
-- 새 설치에서만 `./java.sh registration.Maintenance init-key`를 한 번 실행합니다. 기본 키는 사용자 홈의 `.fracs/enrollment.key`입니다. 기존 키를 덮어쓰지 않습니다. `./java.sh registration.Maintenance check-key`는 키의 접근 가능 여부와 길이를 확인합니다.
-- 등록 도구와 서버가 같은 키를 읽도록 설정합니다. 다른 계정에서는 `FACE_KEY_FILE`로 프로젝트 밖의 절대 경로를 지정합니다. 키는 32바이트 원본입니다. 키는 소유자 전용 권한으로 제한합니다. 운영 시 비밀 관리 서비스에서 키를 읽기 전용 파일로 제공하고 데이터와 분리하여 안전하게 백업합니다. 분실 시 원래 키를 복원하거나 재등록해야 합니다.
-- 이전 시 등록과 인증을 잠시 중지하고 보호된 백업을 준비합니다. `./java.sh registration.Maintenance migrate`는 기존 소문자 `.jpg`를 암호화하고 복호화 결과를 원본과 비교합니다. 처음에는 원본을 유지합니다. 확인 후 `./java.sh registration.Maintenance migrate --remove-originals`를 실행하면 일치가 확인된 원본만 파일별로 삭제합니다. 중단 시 재실행할 수 있습니다. 기존 백업과 스냅샷은 별도 관리합니다.
-- 검증 도구에서도 등록 파일명을 유지한 채 `ROOT/enrolled/`에 암호화 파일을 사용할 수 있습니다. 오프라인 검증용 평문 입력 및 별도 촬영 자료는 자동으로 암호화되지 않습니다.
+- On a fresh installation, run `./java.sh registration.Maintenance init-key` once. The default key path is `~/.fracs/enrollment.key`. Existing keys are preserved. Use `./java.sh registration.Maintenance check-key` to check key access and length.
+- Configure the enrollment tool and authentication server to read the same local key. For separate accounts, set `FACE_KEY_FILE` to an absolute path outside the project. Use a raw 32-byte key with owner-only permissions. In production, supply a read-only file through a secrets manager and back up the key securely, separately from the data. If you lose the key, restore the original or re-enroll affected employees.
+- Pause enrollment and authentication and create a protected backup before migration. Run `./java.sh registration.Maintenance migrate` to encrypt existing lowercase `.jpg` files and compare the decrypted results with the originals. This first pass retains the originals. After verification, run `./java.sh registration.Maintenance migrate --remove-originals` to delete only verified originals, one at a time. You can rerun an interrupted migration. Manage earlier backups and snapshots separately.
+- Offline evaluation accepts encrypted files in `ROOT/enrolled/` with their original filenames. Plaintext evaluation inputs and separately captured samples remain unencrypted unless you protect them separately.
 
-## 공개 데이터 비교 결과
+## Public dataset results
 
-[Olivetti Research Laboratory, Cambridge의 ORL 데이터](https://www.cl.cam.ac.uk/Research/DTG/attarchive/pub/data/att_faces.zip)로 단일 사진 비교를 수행했습니다. OpenCV 5.1.0에서 각 사람의 1번 사진은 200×200 JPEG 등록용, 2~10번은 원본 크기 JPEG 검증용으로 고정했습니다. 검출 실패도 거부에 포함합니다. 40명 모두 등록됐습니다.
+The original single-image benchmark used the [ORL dataset from Olivetti Research Laboratory, Cambridge](https://www.cl.cam.ac.uk/Research/DTG/attarchive/pub/data/att_faces.zip) with OpenCV 5.1.0. For each person, image 1 served as a 200 × 200 JPEG enrollment portrait and images 2–10 as original-size JPEG probes. Detection failures counted as rejections. All 40 participants enrolled successfully.
 
-| 방식 | 본인 통과 / 360 | 타인 통과 / 14,040 | 검출 실패 |
+| Method | Genuine accepts / 360 | Impostor accepts / 14,040 | Detection failures |
 |---|---:|---:|---:|
-| 기존 Haar + 픽셀 비교 > 0.75 | 1 | 0 | 131 |
-| 기존 픽셀 비교만 적용 > 0.75 | 160 | 40 | 0 |
-| YuNet + SFace > 0.50 (기존) | 353 | 0 | 0 |
-| YuNet + SFace > 0.50 (좌우 반전 특징 결합) | 355 | 0 | 0 |
+| Legacy Haar + pixel comparison > 0.75 | 1 | 0 | 131 |
+| Legacy pixel comparison alone > 0.75 | 160 | 40 | 0 |
+| Original YuNet + SFace > 0.50 | 353 | 0 | 0 |
+| YuNet + SFace with original and mirrored embeddings > 0.50 | 355 | 0 | 0 |
 
-[추가 검증 결과와 배포 조건](verification/README.md)에서 안경, 조명, 재생 및 처리 시간을 확인할 수 있습니다.
+See [additional evaluation results and deployment criteria](verification/README.md) for eyewear, lighting, replay tests, and processing times.
 
-현재 Java 구현의 비교 명령은 `bash tests/java.sh face.Benchmark`입니다. 이전 Haar·픽셀 비교 수치는 과거 집계입니다. 원본 ZIP SHA-256은 `509d763bd2276aa054d260d7f1000e8be212738134f2f83d8ff13bc2adf1c8ec`입니다. 기존 검출기는 얼굴 중심으로 잘린 92×112 흑백 사진을 다시 잘라 비교하므로 실제 웹캠과 차이가 큽니다. 검출을 생략한 행은 참고용입니다. 동일인의 사진을 반복 사용한 비교이며, 0건은 오수락 위험이 없다는 의미가 아닙니다. 실제 직원, 표정 9장 전체 통과율, 위조 탐지 성능은 별도 측정해야 합니다.
+Run `bash tests/java.sh face.Benchmark` to benchmark the Java implementation. The Haar and pixel results are historical. The original ZIP’s SHA-256 is `509d763bd2276aa054d260d7f1000e8be212738134f2f83d8ff13bc2adf1c8ec`.
 
-## 사원 얼굴 비교 정확도 검증
+The legacy detector cropped already face-centered 92 × 112 grayscale images again, which differs substantially from webcam capture. The row without detection is for reference only. The comparisons reuse images of the same people. Zero observed false accepts does not establish zero risk. Measure employee accuracy, complete nine-frame success rates, and spoof resistance separately.
 
-승인된 로컬 검증 자료에 임시 코드를 부여하고 실제 촬영자의 신원을 별도로 확인합니다. 한 사람당 하나의 코드만 사용합니다. Git에서 제외된 별도 폴더 또는 접근이 제한된 외부 저장소를 사용합니다. 등록 때와 다른 시간에 촬영한 자료를 사용하고 등록 사진의 복사본, 변형본, 같은 영상의 인접 프레임을 독립 시도로 세지 않습니다.
+## Evaluating accuracy with employee data
 
-- `ROOT/enrolled/A01.face` 또는 별도 시험용 `ROOT/enrolled/A01.jpg`에 등록용 얼굴 영역 사진을 둡니다. 최소 두 명이 필요합니다.
-- 단일 비교는 `ROOT/probes/A01/001.jpg`처럼 원본 웹캠 프레임을 넣고 `./java.sh face.Evaluate ROOT`를 실행합니다.
-- 9장 검증은 별도 ROOT에서 `ROOT/probes/A01/001_NENMNSNEN/1.jpg`부터 `9.jpg`까지 실제 요청 순서대로 넣고 `./java.sh face.Evaluate ROOT --live`를 실행합니다. 폴더명 끝에 사전에 지정한 동작 순서를 적습니다. N은 무표정, E는 양눈 감기, M은 입 벌리기, S는 미소입니다. 클라이언트와 같이 긴 변 720픽셀 이하, 합계 5 MiB 이내로 준비합니다. 운영 앱은 사진을 보관하지 않습니다.
-- FRR은 본인 시도 중 거부된 비율, FAR은 각 시도를 다른 모든 등록자와 대조한 결과 중 통과한 비율입니다. 0~1 사이 값으로 표시합니다. 얼굴 검출이나 동작 검사 단계에서 실패한 시도도 분모에 포함하며 단일 사진 모드에서만 failed_before_comparison에 별도로 집계합니다. 온라인 토큰 만료, 통신 장애, 위조 공격 성공률은 측정하지 않습니다.
-- 촬영 횟수를 사원별로 균형 있게 맞추고 조명, 안경, 촬영 거리별로 반복합니다. 같은 사람의 비교 결과는 서로 연관되므로 오수락 0건만으로 안전을 판단하지 않습니다. 기준값을 조정할 때는 최종 평가 자료를 분리합니다.
+Assign one temporary code per participant in an approved local dataset. Independently verify each participant’s identity. Store samples outside Git in an excluded directory or on restricted external storage. Capture probes in a separate session from enrollment. Copies, transformations, and adjacent frames from the same video do not qualify as independent attempts.
 
-### 자동 백업과 장애 복구
-[운영 절차](DB/backup.md)에 따라 중앙 MySQL 호스트에서 암호화 백업과 macOS 예약 작업을 구성합니다. 복구는 별도 DB에서 실행되며 출입·등록 권한은 재검토 후 활성화합니다.
+- **Enrollment.** Provide cropped portraits for at least two people using paths such as `ROOT/enrolled/A01.face` or a test-only `ROOT/enrolled/A01.jpg`.
+- **Single images.** Place original webcam frames under paths such as `ROOT/probes/A01/001.jpg` and run `./java.sh face.Evaluate ROOT`.
+- **Nine-frame sequences.** Use a separate root. Place `1.jpg` through `9.jpg` in `ROOT/probes/A01/001_NENMNSNEN/` in the requested order and run `./java.sh face.Evaluate ROOT --live`. Encode the prescribed sequence in the directory suffix. N means neutral, E means both eyes closed, M means mouth open, and S means smile. Match the client limits of 720 pixels on the longest side and 5 MiB total. The production client does not retain authentication photos.
+- **Metrics.** The false rejection rate (FRR) is the fraction of genuine attempts rejected. The false acceptance rate (FAR) is the fraction of successful comparisons against all other enrolled identities. Both range from 0 to 1. Denominators include detection and action failures. Only single-image mode reports these separately in `failed_before_comparison`. Offline evaluation excludes online token expiry, network failures, and attack success rates.
+- **Study design.** Balance attempts per employee and repeat tests across lighting conditions, eyewear, and camera distances. Comparisons involving the same person are correlated. Avoid drawing safety conclusions from zero false accepts alone. Reserve a separate final evaluation set when tuning thresholds.
 
-### 중앙 등록 API 자동 실행 및 감시
+## Automated backups and disaster recovery
 
-[macOS 운영 가이드](DB/api_operations.md)에서 부팅 시 자동 시작, 자동 재시작, DB·AI 점검, 인증서 만료 경고, 관리자 알림과 GUI 상태 조회 설정을 확인할 수 있습니다.
+Follow the [backup and recovery guide](DB/backup.md) to configure encrypted backups and scheduled macOS jobs on the central MySQL host. Restore into a separate database. Review access and enrollment permissions before reactivating them.
+
+## Central enrollment API startup and monitoring
+
+The [macOS operations guide](DB/api_operations.md) covers startup at boot, automatic restart, database and AI health checks, certificate expiry warnings, administrator notifications, and the GUI status view.
