@@ -32,6 +32,10 @@ def main():
             f.chmod(0o600)
         os.environ["FACE_REGISTRY_KEY_FILE"]=str(root/"central")
 
+        if os.getenv("TEST_API_KEY"):
+            import shutil
+            shutil.copy(root/"central", os.environ["TEST_API_KEY"])
+
         def branch(name):
             os.environ["FACE_REGISTRY_USER"]=name
             os.environ["FACE_KEY_FILE"]=str(root/name)

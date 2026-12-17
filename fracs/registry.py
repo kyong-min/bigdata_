@@ -1,4 +1,4 @@
-"""Central gallery for trusted enrollment stations. No local-only fallback."""
+"""Server-side registry and offline maintenance. Never ship DB credentials to stations."""
 from contextlib import contextmanager
 import json
 import os
@@ -17,21 +17,21 @@ else:
     from face_common import ASSET_DIR, is_valid_employee_id
 
 
-def connect():
+def connect(account=None):
     import pymysql
     host = os.environ["FACE_REGISTRY_HOST"]
     tls = {}
     if host not in ("localhost", "127.0.0.1", "::1"):
         tls = dict(ssl_ca=os.environ["FACE_REGISTRY_CA"], ssl_verify_cert=True,
                    ssl_verify_identity=True)
-    from_file = os.environ.get("FACE_REGISTRY_PASSWORD_FILE")
+    from_file = account[1] if account else os.environ.get("FACE_REGISTRY_PASSWORD_FILE")
     password = (private_file(from_file, 4096).decode().rstrip("\r\n") if from_file
                 else os.environ["FACE_REGISTRY_PASSWORD"])
     if not password or not host:
         raise ValueError("중앙 등록 DB 접속 정보가 없습니다.")
     return pymysql.connect(host=host, port=int(os.getenv("FACE_REGISTRY_PORT", "3306")),
                            database=os.getenv("FACE_REGISTRY_DB", "employee_access_db"),
-                           user=os.environ["FACE_REGISTRY_USER"], password=password,
+                           user=account[0] if account else os.environ["FACE_REGISTRY_USER"], password=password,
                            connect_timeout=5, read_timeout=15, write_timeout=15,
                            autocommit=True, charset="utf8mb4", **tls)
 
@@ -48,7 +48,7 @@ def private_file(filename, limit):
 
 
 @contextmanager
-def session():
+def session(account=None):
     enrollment_access.require_admin()
     try:
         import pymysql
@@ -58,7 +58,7 @@ def session():
         key = private_file(os.environ["FACE_REGISTRY_KEY_FILE"], 32)
         if len(key) != 32:
             raise ValueError("중앙 등록 키는 32바이트여야 합니다.")
-        with connect() as db, db.cursor() as cur:
+        with connect(account) as db, db.cursor() as cur:
             yield Registry(db, cur, AESGCM(key))
     except KeyError as error:
         raise ValueError("중앙 등록 설정 누락: " + str(error)) from None

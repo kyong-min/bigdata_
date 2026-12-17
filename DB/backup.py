@@ -117,6 +117,10 @@ def recover(stream, key, target):
     more, extra_delim, extra_triggers = EXTRA.partition(b'DELIMITER //')
     base += more
     triggers += b'\n' + extra_delim + extra_triggers
+    guard = SCHEMA.with_name('upgrade_registration_api.sql').read_bytes()
+    if b'CREATE TRIGGER IF NOT EXISTS require_api_identity' not in guard:
+        raise ValueError('registration guard')
+    triggers += b'\n' + guard
     if not extra_delim or not delimiter or b'CREATE TRIGGER' not in triggers:
         raise ValueError('schema')
     with sp.Popen(mysql + [target], stdin=sp.PIPE, stderr=sp.DEVNULL) as proc:

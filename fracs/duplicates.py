@@ -81,7 +81,7 @@ def review(employee, jpeg, matches, read_candidate):
                 input=(f"{employee} {match.employee} {match.score:.4f} {index} {len(matches)} "
                        f"{int(blocked)} {match.branch}\n").encode("ascii") + payload,
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                env={k: v for k, v in os.environ.items() if not k.startswith(("EMPLOYEE_DB_", "FACE_REGISTRY_", "MYSQL_"))})
+                env={k: v for k, v in os.environ.items() if not k.startswith(("EMPLOYEE_DB_", "FACE_", "REG_API_", "MYSQL_"))})
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise PermissionError("검토 창을 실행할 수 없거나 시간이 만료되었습니다. 저장하지 않았습니다.") from exc
         if blocked or result.returncode != 0 or result.stdout != b"APPROVE\n":

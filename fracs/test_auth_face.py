@@ -236,13 +236,13 @@ class TestEnrollment(EncryptedFixture):
     def test_multiple_faces_do_not_create_reference(self):
         frame = np.zeros((32, 32, 3), dtype=np.uint8)
         live = save_face.enrollment
-        with (patch.object(save_face.face_store.registry, "session"),
+        with (patch.object(save_face.api, "start", return_value={"employee":["emp01"],"poses":"NENENENEN"}),
               patch.object(live.liveness, "open_model") as model,
               patch("cv2.VideoCapture") as camera, patch("cv2.imshow"),
               patch("cv2.waitKey", side_effect=[13, ord("q")]),
               patch("cv2.getWindowProperty",return_value=1),
               patch.object(live.time,"monotonic",side_effect=[0,0,1,2,3]),
-              patch("cv2.destroyAllWindows"), patch.object(save_face.face_store, "store") as save):
+              patch("cv2.destroyAllWindows"), patch.object(save_face.api, "publish") as save):
             model.return_value.__enter__.return_value.detect.return_value.face_landmarks = [[], []]
             camera.return_value.read.return_value = (True, frame)
             self.assertFalse(save_face.enroll(Path("emp01.face")))

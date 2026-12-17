@@ -1,34 +1,38 @@
+import base64
 import sys
 
 import cv2
 
 if __package__:
-    from . import face_store, enrollment
+    from . import face_store, enrollment, registration_client as api
     from .face_common import ASSET_DIR, is_valid_employee_id
 else:
-    import face_store, enrollment
+    import face_store, enrollment, registration_client as api
     from face_common import ASSET_DIR, is_valid_employee_id
 
 
 def enroll(path):
     face_store.enrollment_access.require_admin()
-    with face_store.registry.session() as central:
-        if any(emp.lower() == path.stem.lower() for emp in central.rows):
-            raise FileExistsError("이미 중앙 등록된 사번입니다.")
-        employee = central.employee(path.stem)
+    started = api.start(path.stem)
+    employee = started["employee"]
     print("화면에 따라 표정을 지어 주세요. 자동 촬영 9장, Q로 취소")
     with enrollment.liveness.open_model() as model:
         camera = cv2.VideoCapture(0)
         try:
             if not camera.isOpened():
                 raise OSError("웹캠을 열 수 없습니다.")
-            jpeg = enrollment.capture(camera, model, path.stem)
+            frames = enrollment.capture(camera, model, path.stem, started["poses"])
         finally:
             camera.release()
             cv2.destroyAllWindows()
-    if not jpeg or not enrollment.confirm(employee, jpeg):
+    if not frames:
         return False
-    face_store.store(path, jpeg, interactive=True, confirmed=employee)
+    result = api.review(started, frames)
+    del frames
+    jpeg = base64.b64decode(result["jpeg"], validate=True)
+    if not enrollment.confirm(employee, jpeg):
+        return False
+    api.publish(path, result, jpeg)
     return True
 
 

@@ -85,8 +85,11 @@ class Capture:
         return None
 
 
-def capture(camera, model, employee):
+def capture(camera, model, employee, poses=None):
     state = Capture()
+    frames = []
+    if poses is not None:
+        state.poses = poses
     deadline = time.monotonic() + 45
     ready_at = time.monotonic() + 1
     hint = ""
@@ -111,9 +114,10 @@ def capture(camera, model, employee):
             continue
         hint = state.accept(model, frame)
         if not hint:
+            frames.append(frame.copy())
             if len(state.signatures) == 9:
                 if time.monotonic() < deadline:
-                    return state.jpeg
+                    return frames
                 break
             ready_at = time.monotonic() + .65
     raise ValueError("촬영 시간이 만료되었습니다. 처음부터 다시 시도하세요.")
@@ -124,7 +128,7 @@ def confirm(employee, jpeg):
     for field in employee:
         raw = field.encode("utf-8")
         data.extend(struct.pack(">I", len(raw)) + raw)
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("EMPLOYEE_DB_", "FACE_"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("EMPLOYEE_DB_", "FACE_", "REG_API_", "MYSQL_"))}
     try:
         p = subprocess.run(["java", "-Dfile.encoding=UTF-8", str(Path(__file__).with_name("EnrollmentReview.java"))],
                            input=bytes(data)+jpeg, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,

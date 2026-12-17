@@ -37,7 +37,8 @@ GRANT SELECT ON fracs_registry_test.face_review_history TO 'west'@'127.0.0.1';
 GRANT EXECUTE ON PROCEDURE fracs_registry_test.manage_employee_access TO 'west'@'127.0.0.1';
 SQL
 unset MYSQL_PWD
-.venv/bin/python fracs/verify_registry.py
+TEST_API_KEY="$tmp/central" .venv/bin/python fracs/verify_registry.py
+. tests/registration_api.sh
 MYSQL_PWD="$ROOT_TEST_PWD" "$bin/mysqladmin" --no-defaults -uroot -S "$tmp/mysql.sock" shutdown
 "$bin/mysqld" --no-defaults --datadir="$tmp/data" --basedir=/usr/local/mysql --bind-address=127.0.0.1 --mysqlx=OFF --port="$port" --socket="$tmp/mysql.sock" --pid-file="$tmp/db.pid" --log-error="$tmp/mysql.log" --daemonize
 . tests/backup.sh

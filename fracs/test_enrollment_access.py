@@ -64,18 +64,19 @@ class EnrollmentAccessTest(unittest.TestCase):
 
     def test_admin_confirms_verified_capture_only(self):
         live = save_face.enrollment
-        with (patch.object(access, "require_admin"), patch.object(face_store.registry, "session") as session,
+        with (patch.object(access, "require_admin"), patch.object(save_face.api, "start") as start,
+              patch.object(save_face.api, "review",return_value={"jpeg":"anBn"}),
               patch.object(live.liveness, "open_model"), patch("cv2.VideoCapture"),
               patch("cv2.destroyAllWindows"), patch.object(live, "capture", side_effect=[None,b"jpg",b"jpg"]),
               patch.object(live, "confirm", side_effect=[False, True]) as confirm,
-              patch.object(face_store, "store") as save):
+              patch.object(save_face.api, "publish") as save):
             path = Path("emp01.face")
             hr = ("emp01","test","team","registrar","HQ")
-            session.return_value.__enter__.return_value.employee.return_value = hr
+            start.return_value = dict(employee=hr, poses="NENENENEN")
             self.assertFalse(save_face.enroll(path))
             confirm.assert_not_called()
             self.assertFalse(save_face.enroll(path))
             save.assert_not_called()
             self.assertTrue(save_face.enroll(path))
             confirm.assert_called_with(hr, b"jpg")
-            save.assert_called_once_with(path, b"jpg", interactive=True, confirmed=hr)
+            save.assert_called_once_with(path, {"jpeg":"anBn"}, b"jpg")
