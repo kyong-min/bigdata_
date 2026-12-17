@@ -41,6 +41,7 @@ public final class AccessAdmin extends JPanel {
         var tools = new JPanel(new FlowLayout(FlowLayout.RIGHT));
         tools.add(new JLabel("사번 · 이름 · 부서")); tools.add(search); tools.add(refresh);
         top.add(tools,BorderLayout.EAST);
+        top.add(new ApiStatus(), BorderLayout.SOUTH);
         add(top,BorderLayout.NORTH);
         table.setRowHeight(34);
         table.setDefaultRenderer(Object.class,new javax.swing.table.DefaultTableCellRenderer() {

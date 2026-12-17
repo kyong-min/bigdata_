@@ -316,3 +316,7 @@ This is an experimental expression check. There are only 81 possible action sequ
 
 ### 자동 백업과 장애 복구
 [운영 절차](DB/backup.md)에 따라 중앙 MySQL 호스트에서 암호화 백업과 macOS 예약 작업을 구성합니다. 복구는 별도 DB에서 실행되며 출입·등록 권한은 재검토 후 활성화합니다.
+
+### 중앙 등록 API 자동 실행 및 감시
+
+[macOS 운영 가이드](DB/api_operations.md)에서 부팅 시 자동 시작, 자동 재시작, DB·AI 점검, 인증서 만료 경고, 관리자 알림과 GUI 상태 조회 설정을 확인할 수 있습니다.

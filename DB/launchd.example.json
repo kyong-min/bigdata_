@@ -1,0 +1,30 @@
+{
+  "api": {
+    "user": "_fracsapi",
+    "env": {
+      "REG_API_BIND": "127.0.0.1",
+      "REG_API_PORT": "8443",
+      "REG_API_CA": "/etc/fracs/api/client-ca.pem",
+      "REG_API_CERT": "/etc/fracs/api/server.pem",
+      "REG_API_KEY": "/etc/fracs/api/server.key",
+      "REG_STATUS_TOKEN_FILE": "/etc/fracs/api/status.token",
+      "REG_API_ACCOUNTS": "/etc/fracs/api/accounts.json",
+      "FACE_REGISTRY_HOST": "127.0.0.1",
+      "FACE_REGISTRY_KEY_FILE": "/etc/fracs/api/registry.key",
+      "MPLCONFIGDIR": "/var/db/fracs-api/mpl"
+    }
+  },
+  "monitor": {
+    "user": "_fracsmonitor",
+    "env": {
+      "REG_API_HOST": "127.0.0.1",
+      "REG_API_PORT": "8443",
+      "REG_API_CA": "/etc/fracs/monitor/server-ca.pem",
+      "REG_API_CERT": "/etc/fracs/monitor/observer.pem",
+      "REG_API_KEY": "/etc/fracs/monitor/observer.key",
+      "REG_STATUS_TOKEN_FILE": "/etc/fracs/monitor/status.token",
+      "REG_MONITOR_DIR": "/var/db/fracs-monitor",
+      "REG_ALERT_URL_FILE": "/etc/fracs/monitor/webhook.url"
+    }
+  }
+}

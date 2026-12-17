@@ -1,7 +1,7 @@
 """Single-process TLS registration service. Credentials never come from request fields."""
 import asyncio
 import base64
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 import hashlib
 import json
@@ -17,10 +17,10 @@ from fastapi import FastAPI, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 if __package__:
-    from . import registry, duplicates, enrollment, identity, face_store
+    from . import registry, duplicates, enrollment, identity, face_store, api_health
     from .face_common import is_valid_employee_id
 else:
-    import registry, duplicates, enrollment, identity, face_store
+    import registry, duplicates, enrollment, identity, face_store, api_health
     from face_common import is_valid_employee_id
 
 async def expire():
@@ -34,13 +34,15 @@ async def expire():
 
 @asynccontextmanager
 async def lifespan(app):
-    task = asyncio.create_task(expire())
+    tasks = [asyncio.create_task(expire())]
+    if os.environ.get("REG_STATUS_TOKEN_FILE"):
+        tasks.append(asyncio.create_task(api_health.refresh()))
     try:
         yield
     finally:
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         pending.clear()
 
 
@@ -168,6 +170,22 @@ def process(account, action, token, body):
             raise HTTPException(409)
         db.commit(emp, ticket.jpeg, vector, matches, ticket.employee)
         return {"saved": True}
+
+
+@app.get("/v1/status")
+async def status(request: Request):
+    path = os.getenv("REG_STATUS_TOKEN_FILE")
+    if not path or request.url.scheme != "https":
+        raise HTTPException(404)
+    try:
+        token = registry.private_file(path, 128).strip()
+    except (ValueError, OSError):
+        raise HTTPException(503) from None
+    supplied = request.headers.get("authorization", "").encode()
+    if not re.fullmatch(rb"[a-f0-9]{64}", token) or not secrets.compare_digest(supplied, b"Bearer " + token):
+        raise HTTPException(403)
+    from fastapi.responses import JSONResponse
+    return JSONResponse(api_health.report(), headers={"Cache-Control": "no-store"})
 
 
 @app.post("/v1/{action}")
