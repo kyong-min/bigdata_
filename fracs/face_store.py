@@ -76,12 +76,12 @@ def gallery(directory):
             yield path.stem, identity.reference(decode(decrypt(path)))
 
 
-def store(path, jpeg, *, interactive=False):
+def store(path, jpeg, *, interactive=False, confirmed=None):
     enrollment_access.require_admin()
     with duplicates.exclusive(path.parent):
         if any(p.suffix.lower() == ".jpg" for p in path.parent.iterdir()):
             raise ValueError("등록 폴더에 JPG가 남아 있습니다. 이전 검증 후 원본 정리를 완료하세요.")
-        _checked_store(path, jpeg, interactive)
+        _checked_store(path, jpeg, interactive, confirmed)
 
 
 def _snapshot(directory):
@@ -93,7 +93,7 @@ def _snapshot(directory):
     return state
 
 
-def _checked_store(path, jpeg, interactive):
+def _checked_store(path, jpeg, interactive, confirmed=None):
     enrollment_access.require_admin()
     context(path)
     if not jpeg.startswith(b"\xff\xd8\xff") or len(jpeg) > LIMIT:
@@ -108,7 +108,12 @@ def _checked_store(path, jpeg, interactive):
         if any(emp not in central.rows for emp in local):
             raise ValueError("기존 자료를 먼저 중앙 등록하세요. face_store.py sync")
         matches = _review(central, path.stem, jpeg, vector, interactive, local)
-        _publish(path, jpeg, before, lambda: central.commit(path.stem, jpeg, vector, matches))
+        def commit():
+            if confirmed is None:
+                central.commit(path.stem, jpeg, vector, matches)
+            else:
+                central.commit(path.stem, jpeg, vector, matches, confirmed)
+        _publish(path, jpeg, before, commit)
 
 
 def _review(central, employee, jpeg, vector, interactive, local):
@@ -192,6 +197,27 @@ def restore(directory, employee):
         _publish(path, jpeg, _snapshot(directory), lambda: central.photo(employee))
 
 
+def restore_missing(directory):
+    enrollment_access.require_admin()
+    count = 0
+    with duplicates.exclusive(directory), registry.session() as central:
+        for emp, row in central.rows.items():
+            if row[0] != central.branch:
+                continue
+            if not is_valid_employee_id(emp):
+                raise ValueError("Invalid registry ID.")
+            path = directory / (emp + ".face")
+            jpeg = central.photo(emp)
+            if path.exists():
+                if not hmac.compare_digest(decrypt(path), jpeg):
+                    raise ValueError("중앙과 지점 원본이 다릅니다. 관리자 확인 필요")
+                continue
+            identity.reference(decode(jpeg))
+            _publish(path, jpeg, _snapshot(directory), lambda: central.photo(emp))
+            count += 1
+    return count
+
+
 def decrypt(path):
     aad = context(path)
     blob = read_regular(path, LIMIT + len(MAGIC) + 28)
@@ -240,7 +266,7 @@ def _migrate_locked(directory, remove):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["init-key", "migrate", "check-key", "sync", "restore"])
+    parser.add_argument("command", choices=["init-key", "migrate", "check-key", "sync", "restore", "restore-missing"])
     parser.add_argument("--employee", default="")
     parser.add_argument("--remove-originals", action="store_true")
     args = parser.parse_args()
@@ -250,6 +276,8 @@ if __name__ == "__main__":
         elif args.command == "sync":
             sync(DATASET)
             print("중앙 등록 동기화 완료")
+        elif args.command == "restore-missing":
+            print("지점 파일 복구 건수", restore_missing(DATASET))
         elif args.command == "restore":
             restore(DATASET, args.employee)
             print("지점 파일 복구 완료")

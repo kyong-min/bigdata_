@@ -103,7 +103,17 @@ class Registry:
             raise ValueError("중앙 자료가 변경되었습니다.")
         return self._crypt(emp,site,uid,"photo",row[0])
 
-    def commit(self, emp, jpeg, vector, matches):
+    def employee(self, emp, lock=False):
+        self.cur.execute("""SELECT e.emp_id,e.name,COALESCE(e.department,''),USER()
+            FROM employinfo e JOIN employee_access a ON a.emp_id=e.emp_id
+            WHERE e.emp_id=%s AND a.employment_status='ACTIVE'""" +
+            (" FOR SHARE" if lock else ""), (emp,))
+        row = self.cur.fetchone()
+        if not row or row[0] != emp or not row[1].strip():
+            raise PermissionError("재직 중인 사원의 정확한 사번과 이름을 확인하세요.")
+        return (*row, self.branch)
+
+    def commit(self, emp, jpeg, vector, matches, confirmed=None):
         if any(m.score >= identity.THRESHOLD for m in matches):
             raise PermissionError("중복 위험으로 등록할 수 없습니다.")
         uid = str(uuid.uuid4())
@@ -121,6 +131,9 @@ class Registry:
             if {r[0] for r in cur.fetchall()} != {r[1] for r in self.rows.values()}:
                 raise ValueError("다른 지점의 등록 자료가 변경됐습니다. 다시 검사하세요.")
             enrollment_access.require_admin()
+            if confirmed is not None and self.employee(emp, lock=True) != confirmed:
+                raise PermissionError("인사 정보 또는 등록 담당자가 변경되었습니다.")
+            cur.execute("SET @fracs_verified_id=%s", (uid if confirmed is not None else None,))
             cur.execute("""INSERT INTO face_registry
                 (emp_id,branch,enrollment_id,encrypted_vector,encrypted_photo,approvals)
                 VALUES (%s,%s,%s,%s,%s,%s)""",
@@ -129,6 +142,9 @@ class Registry:
             cur.execute("SELECT COUNT(*) FROM face_review_history WHERE enrollment_id=%s",(uid,))
             if cur.fetchone()[0] != len(approvals):
                 raise ValueError("승인 이력 저장 실패")
+            cur.execute("SELECT COUNT(*) FROM face_enrollment_history WHERE enrollment_id=%s", (uid,))
+            if cur.fetchone()[0] != 1:
+                raise ValueError("등록 이력 저장 실패")
             self.db.commit()
         except Exception:
             self.db.rollback()

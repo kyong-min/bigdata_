@@ -34,6 +34,7 @@ unset MYSQL_PWD
 .venv/bin/python fracs/verify_registry.py
 MYSQL_PWD="$ROOT_TEST_PWD" "$bin/mysqladmin" --no-defaults -uroot -S "$tmp/mysql.sock" shutdown
 "$bin/mysqld" --no-defaults --datadir="$tmp/data" --basedir=/usr/local/mysql --bind-address=127.0.0.1 --mysqlx=OFF --port="$port" --socket="$tmp/mysql.sock" --pid-file="$tmp/db.pid" --log-error="$tmp/mysql.log" --daemonize
+. tests/backup.sh
 export EMPLOYEE_DB_URL="jdbc:mysql://127.0.0.1:$port/fracs_registry_test"
 export EMPLOYEE_DB_USER=west
 export EMPLOYEE_DB_PASSWORD="$FACE_REGISTRY_PASSWORD"

@@ -80,11 +80,16 @@ def verify(stream, poses, decode, matches_identity):
             if signature is None or any(np.dot(signature, prev) > .9999 for prev in signatures):
                 return False
             signatures.append(signature)
-            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            result = model.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
-            if len(result.face_landmarks) != 1 or len(result.face_blendshapes) != 1:
-                return False
-            scores = {c.category_name: c.score for c in result.face_blendshapes[0]}
-            if not pose_matches(pose, scores) or not matches_identity(frame, result.face_landmarks[0]):
+            landmarks = check_pose(model, frame, pose)
+            if landmarks is None or not matches_identity(frame, landmarks):
                 return False
     return stream.read(1) == b""
+
+
+def check_pose(model, frame, pose):
+    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    result = model.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
+    if len(result.face_landmarks) != 1 or len(result.face_blendshapes) != 1:
+        return None
+    scores = {c.category_name: c.score for c in result.face_blendshapes[0]}
+    return result.face_landmarks[0] if pose_matches(pose, scores) else None

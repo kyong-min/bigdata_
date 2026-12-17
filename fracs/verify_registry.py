@@ -59,7 +59,8 @@ def main():
             assert r.rows["A"][0]=="EAST"
         expect(PermissionError,lambda:store.restore(b,"A"))
         (b/"B.face").unlink()
-        store.restore(b,"B")
+        assert store.restore_missing(b)==1
+        assert store.restore_missing(b)==0 and not (b/"A.face").exists()
         assert store.decrypt(b/"B.face")==photo(1)
         store.sync(b)
         print("PASS site isolation, recovery and sync")
