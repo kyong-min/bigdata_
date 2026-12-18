@@ -8,8 +8,12 @@ import java.io.*;
 import java.nio.file.*;
 
 public final class Matcher {
-    static boolean verify(Vision vision, String id, String poses, DataInputStream input)
+    static boolean verify(Vision vision, String id, String poses, InputStream source)
             throws Exception {
+        // Consume the bounded request before an early rejection can break the server's pipe.
+        byte[] packet = source.readNBytes(AuthService.MAX_IMAGE_BYTES + 1);
+        if (packet.length > AuthService.MAX_IMAGE_BYTES) return false;
+        var input = new DataInputStream(new ByteArrayInputStream(packet));
         if (!AuthInput.isValidEmployeeId(id) || !poses.matches("N([EMS]N){4}")) return false;
         var sequence = vision.new Sequence(vision.reference(Filesafe.decrypt(id)));
         int remaining = AuthService.MAX_IMAGE_BYTES;
@@ -62,7 +66,7 @@ public final class Matcher {
         if (args.length != 2) System.exit(2);
         boolean matched;
         try (var vision = new Vision()) {
-            matched = verify(vision, args[0], args[1], new DataInputStream(System.in));
+            matched = verify(vision, args[0], args[1], System.in);
         }
         System.out.print(matched ? "True\n" : "False\n");
         System.exit(matched ? 0 : 3);

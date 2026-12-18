@@ -48,10 +48,27 @@ public final class Filesafe {
         return file.toRealPath();
     }
 
-    public static byte[] read(Path file, int limit) throws IOException {
+    private static InputStream open(Path file) throws IOException {
         if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
                 || Files.isSymbolicLink(file.getParent())) throw new IOException("Invalid file");
-        try (var input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+        return Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS);
+    }
+
+    static String hashFile(Path file, long limit) throws IOException, GeneralSecurityException {
+        var digest = MessageDigest.getInstance("SHA-256");
+        byte[] buffer = new byte[64 * 1024];
+        try (var input = open(file)) {
+            for (int n; (n = input.read(buffer)) != -1; ) {
+                limit -= n;
+                if (limit < 0) throw new IOException("File too large");
+                digest.update(buffer, 0, n);
+            }
+        }
+        return HexFormat.of().formatHex(digest.digest());
+    }
+
+    public static byte[] read(Path file, int limit) throws IOException {
+        try (var input = open(file)) {
             byte[] data = input.readNBytes(limit + 1);
             if (data.length > limit) throw new IOException("File too large");
             return data;

@@ -25,6 +25,23 @@ public final class OpsTest {
             } catch (IOException | java.security.GeneralSecurityException expected) {
             }
         }
+        Path oldest = path.resolveSibling("fracs-20260101T000000000000Z.enc");
+        Path middle = path.resolveSibling("fracs-20260102T000000000000Z.enc");
+        Path newest = path.resolveSibling("fracs-20260103T000000000000Z.enc");
+        Files.write(oldest, bytes.toByteArray(), StandardOpenOption.CREATE_NEW);
+        Files.copy(path, middle); // corrupted archive
+        Files.write(newest, bytes.toByteArray(), StandardOpenOption.CREATE_NEW);
+        try {
+            archive.rotate(newest.getFileName().toString(), 2);
+            throw new AssertionError("Rotated with a damaged retained archive");
+        } catch (java.security.GeneralSecurityException expected) {
+            archive.verify(oldest, OutputStream.nullOutputStream());
+        }
+        Files.write(middle, bytes.toByteArray());
+        archive.rotate(newest.getFileName().toString(), 2);
+        if (Files.exists(oldest) || !Files.exists(middle) || !Files.exists(newest))
+            throw new AssertionError("Unexpected retention set");
+
         var events = new ArrayList<String>();
         var state = new Monitor.State(List.of(), null, 0, false);
         for (int days : new int[] {40, 30, 30, 14, 7, 1, 0}) {

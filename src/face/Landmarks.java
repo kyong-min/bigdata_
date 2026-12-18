@@ -54,7 +54,7 @@ final class Landmarks implements AutoCloseable {
     Landmarks() throws Exception {
         Path lib = Path.of("lib/libmediapipe.dylib").toAbsolutePath();
         if (Native.POINTER_SIZE != 8
-                || !Filesafe.hash(Filesafe.read(lib, 120_000_000))
+                || !Filesafe.hashFile(lib, 120_000_000)
                         .equals("59c8a27a3509a0cb788c17adc39fe5774a85f477536770cba67922980e5cff0a"))
             throw new SecurityException("Unsupported MediaPipe ABI");
         api = Native.load(lib.toString(), Api.class);

@@ -166,20 +166,27 @@ public final class Backup {
         } finally {
             Files.deleteIfExists(tmp);
         }
-        try (var files = Files.list(folder)) {
-            for (Path old :
-                    files.filter(
-                                    f ->
-                                            f.getFileName()
-                                                    .toString()
-                                                    .matches("fracs-[0-9]{8}T[0-9]{12}Z[.]enc"))
-                            .sorted(Comparator.reverseOrder())
-                            .skip(keep)
-                            .toList())
-                if (!Files.isSymbolicLink(old) && old.getFileName().toString().compareTo(name) < 0)
-                    Files.delete(old);
-        }
+        rotate(name, keep);
         System.out.println(name);
+    }
+
+    void rotate(String name, int keep) throws Exception {
+        List<Path> archives;
+        try (var files = Files.list(folder)) {
+            archives = files.filter(f -> Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS))
+                    .filter(f -> f.getFileName().toString().matches("fracs-[0-9]{8}T[0-9]{12}Z[.]enc"))
+                    .filter(f -> f.getFileName().toString().compareTo(name) <= 0)
+                    .sorted(Comparator.reverseOrder())
+                    .toList();
+        }
+        if (archives.size() <= keep) return;
+        // Stop before deleting anything if the retained set is no longer recoverable.
+        for (Path retained : archives.subList(0, keep)) {
+            verify(retained, OutputStream.nullOutputStream());
+        }
+        for (Path old : archives.subList(keep, archives.size())) {
+            Files.delete(old);
+        }
     }
 
     private void restore(Path file, String target) throws Exception {

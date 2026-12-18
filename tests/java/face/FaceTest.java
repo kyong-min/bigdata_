@@ -9,6 +9,15 @@ public final class FaceTest {
     }
 
     public static void main(String[] args) throws Exception {
+        // Even an immediate rejection must let the sender finish writing the request.
+        int limit = interface_.AuthService.MAX_IMAGE_BYTES;
+        var request = new java.io.ByteArrayInputStream(new byte[limit]);
+        check(!Matcher.verify(null, "A", "invalid", request));
+        check(request.available() == 0);
+        var oversized = new java.io.ByteArrayInputStream(new byte[limit + 2]);
+        check(!Matcher.verify(null, "A", "NENMNSNEN", oversized));
+        check(oversized.available() == 1);
+
         var scores =
                 new HashMap<>(
                         Map.of(
@@ -43,6 +52,12 @@ public final class FaceTest {
         try (var out = Files.newOutputStream(test, StandardOpenOption.CREATE_NEW)) {
             out.write("FRACS01".getBytes());
             out.write(sealed);
+        }
+        check(Filesafe.hashFile(test, Files.size(test)).equals(Filesafe.hash(Files.readAllBytes(test))));
+        try {
+            Filesafe.hashFile(test, Files.size(test) - 1);
+            throw new AssertionError("Hash exceeded input limit");
+        } catch (java.io.IOException expected) {
         }
         check(Arrays.equals(jpeg, Filesafe.decrypt(test, "A")));
         try {
