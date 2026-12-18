@@ -11,6 +11,10 @@ mkdir "$BACKUP_DIR"
 openssl rand 32 > "$BACKUP_KEY"
 openssl rand 32 > "$FACE_KEY_FILE"
 "$JDK/javac" --release 21 -cp 'output/app:lib/*' -d "$tmp/classes" tests/java/*/*.java
+mkdir "$tmp/timeout"
+touch "$tmp/mock"
+BACKUP_DIR="$tmp/timeout" BACKUP_CNF="$tmp/other" BACKUP_SOCKET="$tmp/mock" \
+    "$JDK/java" -cp "$tmp/classes:output/app:lib/*" ops.BackupTimeoutTest
 for test in util.MySqlTlsTest server.ChallengesTest client.CapturePaceTest server.MatcherResponseTest face.FaceTest ops.OpsTest face.Vision "$@"; do
     "$JDK/java" --enable-native-access=ALL-UNNAMED -cp "$tmp/classes:output/app:lib/*" "$test"
 done

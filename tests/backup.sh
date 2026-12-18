@@ -12,6 +12,22 @@ query_test() { MYSQL_PWD="$ROOT_TEST_PWD" "$bin/mysql" --no-defaults -uroot -S "
 query_test "$BACKUP_DB" -e "INSERT INTO auth_lockout(emp_id,locked_until) VALUES('B',123456); UPDATE employee_access SET access_enabled=1 WHERE emp_id='B';"
 backup_test schedule > "$tmp/job.plist"
 plutil -lint "$tmp/job.plist"
+# Block a real dump in the disposable database. The lock expires even on test failure.
+query_test "$BACKUP_DB" -e "LOCK TABLES employinfo WRITE; SELECT GET_LOCK('fracs_timeout_ready',0); SELECT SLEEP(8); UNLOCK TABLES" > /dev/null &
+blocker=$!
+for attempt in {1..30}; do
+  ready=$(query_test -e "SELECT IS_USED_LOCK('fracs_timeout_ready') IS NOT NULL")
+  if [ "$ready" = 1 ]; then break; fi
+  sleep 0.1
+done
+test "$ready" = 1
+code=0
+BACKUP_IDLE_SECONDS=1 BACKUP_TIMEOUT_SECONDS=4 backup_test backup 2>"$tmp/stall.log" || code=$?
+test "$code" = 124 || { cat "$tmp/stall.log"; exit 1; }
+grep -q 'timeout' "$tmp/stall.log"
+test -z "$(find "$BACKUP_DIR" -name '*.tmp' -o -name '*.enc')"
+wait "$blocker"
+echo "PASS blocked mysqldump timed out without publishing an archive"
 backup_test backup
 backup_test backup
 file=$(backup_test backup)
