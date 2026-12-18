@@ -153,7 +153,13 @@ The server tries the interactive password, password file, and environment variab
 2. Run `client.ClientMain` or start both components with `launcher.SystemLauncher`. Enter the employee ID and press **Start capture**. Hold each expression until the beep. Standard prompts total 9 seconds (1.2 seconds for setup and each action, 0.75 seconds for each neutral return). Select **Slow capture** for 15.3 seconds. Camera startup, frame timing and server processing add to these durations. Enable sound for the eyes-closed prompt. File arguments are rejected.
 3. Check `accesslog` after completing a challenge. Successful matches and rejections for registered employees are recorded as `success` and `fail`. The database supplies the timestamp. Unknown IDs return a rejection without an employee log row. Missing or unreadable enrollment images produce a service error without incrementing the employee lockout counter. Infrastructure and audit-write failures appear as errors in the client.
 
-The webcam client encodes JPEGs in memory. The server accepts up to 5 MiB total per sequence, runs up to four requests concurrently, and gives each matcher process 15 seconds to finish. The server requires both an exact response line (True or False) and the corresponding exit code.
+### Reusable matcher JVMs
+
+The webcam client encodes JPEGs in memory. Each sequence can contain up to 5 MiB. The server starts one matcher JVM at startup and adds workers on demand, up to four. Each worker processes one request at a time. It reuses the AI models, reads the encrypted enrollment file and key again for each request, and creates a new challenge sequence. Restart the server after replacing models or native libraries.
+
+The server checks the request identifier and result code on every reply. A timeout (15 seconds per exchange), broken connection, or invalid reply discards the worker and returns a service error. The server never retries a consumed challenge. Later requests can start replacement workers. Server shutdown stops all workers.
+
+Run `bash tests/matcher.sh` with the ORL archive at `output/att_faces.zip`. The test uses a temporary key and isolated enrollment directory. It compares seven one-shot JVM launches with seven requests to a warm worker using the same nine repeated frames. Both paths must reject the replay. The median measures matcher latency only. Early rejection can skip later frames, so this benchmark excludes successful full-sequence processing, camera capture, RMI, and database time.
 
 ## Persistent lockouts for existing databases
 

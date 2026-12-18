@@ -47,6 +47,11 @@ public class ServerMain {
         AuthServiceImpl authService = new AuthServiceImpl(new AccessRepository(database));
         RunningServer server = new RunningServer(registry, authService, database);
         try {
+            try {
+                authService.matchers.warmUp();
+            } catch (IOException e) {
+                throw new RemoteException("Cannot start face matcher", e);
+            }
             var stub = UnicastRemoteObject.exportObject(
                     authService, 0, clientSockets, LOOPBACK_SOCKETS, AuthServiceImpl::filterInput);
             registry.rebind(AuthService.BINDING, stub);
@@ -61,11 +66,11 @@ public class ServerMain {
 
     public static final class RunningServer implements AutoCloseable {
         private final Registry registry;
-        private final AuthService service;
+        private final AuthServiceImpl service;
         private final DBUtil database;
         private final RetiredFaces cleanup = new RetiredFaces();
 
-        private RunningServer(Registry registry, AuthService service, DBUtil database) {
+        private RunningServer(Registry registry, AuthServiceImpl service, DBUtil database) {
             this.registry = registry;
             this.service = service;
             this.database = database;
@@ -76,6 +81,7 @@ public class ServerMain {
             cleanup.close();
             unexport(registry);
             unexport(service);
+            service.matchers.close();
             database.close();
         }
 

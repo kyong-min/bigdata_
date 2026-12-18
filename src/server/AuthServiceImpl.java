@@ -3,21 +3,16 @@ package server;
 import interface_.AuthService;
 
 import util.AuthInput;
-import util.JavaProcess;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.ObjectInputFilter;
-import java.nio.charset.StandardCharsets;
 import java.rmi.RemoteException;
 import java.sql.SQLException;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.FutureTask;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -26,9 +21,9 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
 
 final class AuthServiceImpl implements AuthService {
     private static final Logger LOGGER = Logger.getLogger(AuthServiceImpl.class.getName());
-    private static final int MATCH_TIMEOUT_SECONDS = 15;
+    final MatcherPool matchers = new MatcherPool();
     private final AccessRepository repository;
-    private final Semaphore matchSlots = new Semaphore(4);
+    private final Semaphore matchSlots = new Semaphore(MatcherPool.LIMIT);
     private final Set<String> activeEmployees = ConcurrentHashMap.newKeySet();
 
     AuthServiceImpl(AccessRepository repository) {
@@ -74,7 +69,7 @@ final class AuthServiceImpl implements AuthService {
                         "Face verification is already in progress for this employee.");
             }
             try {
-                boolean matched = matchFace(registeredId, faceImage, attempt.poses());
+                boolean matched = matchers.match(registeredId, faceImage, attempt.poses());
                 return repository.recordAccess(registeredId, matched);
             } finally {
                 activeEmployees.remove(registeredId);
@@ -141,47 +136,4 @@ final class AuthServiceImpl implements AuthService {
         }
     }
 
-    private boolean matchFace(String employeeId, byte[] faceImage, String poses)
-            throws IOException, InterruptedException {
-        ProcessBuilder matcher = JavaProcess.matcher(employeeId, poses);
-        Process process = matcher.start();
-        try {
-            // Include pipe I/O in the deadline, even if the child never reads stdin.
-            FutureTask<Boolean> exchange =
-                    new FutureTask<>(
-                            () -> {
-                                try (var input = process.getOutputStream()) {
-                                    input.write(faceImage);
-                                }
-                                try (var output = process.getInputStream()) {
-                                    String reply =
-                                            new String(
-                                                    output.readNBytes(8),
-                                                    StandardCharsets.US_ASCII);
-                                    return decodeResult(process.waitFor(), reply);
-                                }
-                            });
-            Thread.startVirtualThread(exchange);
-            return exchange.get(MATCH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        } catch (TimeoutException e) {
-            throw new IOException("Face matcher timed out.", e);
-        } catch (ExecutionException e) {
-            throw new IOException("Face matcher communication failed.", e.getCause());
-        } finally {
-            if (process.isAlive()) {
-                process.destroyForcibly();
-                process.waitFor(2, TimeUnit.SECONDS);
-            }
-        }
-    }
-
-    static boolean decodeResult(int status, String reply) throws IOException {
-        if (status == 0 && reply.equals("True\n")) {
-            return true;
-        }
-        if (status == 3 && reply.equals("False\n")) {
-            return false;
-        }
-        throw new IOException("Invalid matcher response, exit status " + status);
-    }
 }

@@ -13,6 +13,11 @@ public final class Matcher {
         // Consume the bounded request before an early rejection can break the server's pipe.
         byte[] packet = source.readNBytes(AuthService.MAX_IMAGE_BYTES + 1);
         if (packet.length > AuthService.MAX_IMAGE_BYTES) return false;
+        return verifyPacket(vision, id, poses, packet);
+    }
+
+    private static boolean verifyPacket(Vision vision, String id, String poses, byte[] packet)
+            throws Exception {
         var input = new DataInputStream(new ByteArrayInputStream(packet));
         if (!AuthInput.isValidEmployeeId(id) || !poses.matches("N([EMS]N){4}")) return false;
         var sequence = vision.new Sequence(vision.reference(Filesafe.decrypt(id)));
@@ -32,6 +37,33 @@ public final class Matcher {
             }
         }
         return input.read() == -1;
+    }
+
+    private static void serve() throws Exception {
+        var in = new DataInputStream(System.in);
+        var out = new DataOutputStream(System.out);
+        try (var vision = new Vision()) {
+            while (true) {
+                long request;
+                try {
+                    request = in.readLong();
+                } catch (EOFException closed) {
+                    return;
+                }
+                String id = in.readUTF();
+                String poses = in.readUTF();
+                int length = in.readInt();
+                if (!AuthInput.isValidImageSize(length)) throw new IOException("Bad packet size");
+                byte[] packet = new byte[length];
+                in.readFully(packet);
+                // Only models persist. Reload the encrypted reference for every request.
+                boolean matched = verifyPacket(vision, id, poses, packet);
+                out.writeLong(request);
+                out.writeByte(matched ? 1 : 0);
+                out.flush();
+                if (System.out.checkError()) return;
+            }
+        }
     }
 
     private static int startup() {
@@ -63,6 +95,10 @@ public final class Matcher {
 
     public static void main(String[] args) throws Exception {
         if (args.length == 1 && args[0].equals("--check")) System.exit(startup());
+        if (args.length == 1 && args[0].equals("--worker")) {
+            serve();
+            return;
+        }
         if (args.length != 2) System.exit(2);
         boolean matched;
         try (var vision = new Vision()) {
