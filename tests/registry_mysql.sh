@@ -1,7 +1,7 @@
 set -eu
 umask 077
-JDK=$(/usr/libexec/java_home -v '21+')/bin
-./java.sh build
+./mvnw -B -ntp test-compile
+. tests/classpath.sh
 tmp=$(mktemp -d /private/tmp/fracsregistry.XXXXXXXX)
 bin=/usr/local/mysql/bin
 port=43489
@@ -50,8 +50,6 @@ unset MYSQL_PWD
 export FACE_REGISTRY_KEY_FILE="$tmp/central" FACE_REGISTRY_PASSWORD_FILE="$tmp/secret"
 openssl rand 32 > "$tmp/central"
 printf '%s' "$FACE_REGISTRY_PASSWORD" > "$tmp/secret"
-CP="$PWD/output/app:$tmp/classes:$PWD/lib/*"
-"$JDK/javac" --release 21 -cp "$CP" -d "$tmp/classes" tests/java/*/*.java
 run_java() { "$JDK/java" --enable-native-access=ALL-UNNAMED -cp "$CP" "$@"; }
 (
   export EMPLOYEE_DB_USER=west EMPLOYEE_DB_PASSWORD="$FACE_REGISTRY_PASSWORD"

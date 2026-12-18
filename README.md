@@ -4,7 +4,7 @@ This Java 21 application handles webcam authentication, face enrollment, access 
 
 ## Environment
 
-The tested platform is macOS on Apple Silicon. In Eclipse, import the existing project, select JavaSE-21, and set the working directory to the repository root. The project also builds on JDK 24 with `--release 21`. The command-line launcher uses macOS `java_home` to find JDK 21 or later.
+The tested platform is macOS on Apple Silicon. In Eclipse with m2e, choose **File → Import → Maven → Existing Maven Projects**, select the repository root, and use JavaSE-21. Set the working directory to the repository root. For an existing workspace, run **Maven → Update Project**. The project also builds on JDK 24 with `--release 21`. The command-line launcher uses macOS `java_home` to find JDK 21 or later.
 
 | Path | Purpose |
 |---|---|
@@ -16,22 +16,35 @@ The tested platform is macOS on Apple Silicon. In Eclipse, import the existing p
 | `tests/java`, `tests` | Java tests and scripts for isolated MySQL instances |
 | `fracs` | Three model files and the encrypted enrollment dataset for each branch |
 
-### Dependencies
+### Build with Maven
 
-Git excludes the JARs, native library, and model files. After cloning, prepare the files listed in the [SHA-256 manifest](dependencies.sha256).
+Use the included Maven Wrapper from the project root. It selects JDK 21 or later on macOS, downloads Maven 3.9.11, and checks the distribution SHA-256. The first build needs network access to Maven Central. Java dependency versions live in [pom.xml](pom.xml). Existing JARs under `lib/` are ignored by the build and launcher.
 
-- Place MySQL Connector/J 9.3.0, HikariCP 6.3.0, slf4j-api and slf4j-jdk14 2.0.17, Gson 2.13.1, and JNA 5.16.0 in `lib/`. Save the OpenPnP OpenCV 4.9.0-0 JAR as `lib/opencv-test.jar`.
+```sh
+./java.sh build
+```
+
+This runs `./mvnw compile`. Maven compiles `src/` to `target/classes`, copies runtime libraries to `target/dependency/`, and writes the resolved classpath to `target/runtime.classpath`. The classpath contains absolute paths. Rebuild after moving the repository or changing dependencies. Regenerate scheduled launchd jobs created with the previous classpath before switching installations. Avoid running a clean build in a live service directory.
+
+### Native library and models
+
+Compilation requires only the JDK and Maven dependencies. For inference and the full regression suite, prepare these Git-excluded assets.
+
 - Open the MediaPipe 1.4.0 macOS arm64 wheel as a ZIP archive and extract `mediapipe/tasks/c/libmediapipe.dylib` to `lib/libmediapipe.dylib`. [Landmarks.java](src/face/Landmarks.java) accepts only the pinned binary hash because C structure layouts can change. Revalidate the native ABI and application behavior before changing versions or platforms.
 - Place [YuNet](https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx), [SFace](https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx), and [face_landmarker.task](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) in `fracs/`.
 
-Verify the files, build the project, check the models, and run the test suite.
+### Tests and packaging
 
 ```sh
-shasum -a 256 -c dependencies.sha256
-./java.sh build
+./mvnw clean verify
 ./java.sh face.Vision
-bash tests/java.sh
 ```
+
+The test phase checks [runtime file hashes](dependencies.sha256) and runs eight isolated Java checks through JUnit 5. Review the Surefire reports in `target/surefire-reports/`. Update the manifest after independently verifying any dependency or model upgrade. The application JAR in `target/` excludes dependencies, native assets, and test classes. Use `./java.sh` to launch from the repository root.
+
+- `./mvnw test` runs the regression suite. Once the wrapper, plugins, and dependencies are cached, use `./mvnw -o clean verify` for an offline build.
+- `bash tests/java.sh face.Benchmark` runs the suite followed by an optional benchmark. The public dataset is separate.
+- `bash tests/registry_mysql.sh` runs the isolated MySQL, GUI, and RMI integration tests on a configured test Mac. It requires the local MySQL installation, OpenSSL, GUI access, free test ports, and test data. It runs separately from the default Maven lifecycle.
 
 ### Application entry points
 

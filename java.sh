@@ -1,13 +1,15 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
+if [ "${1:-}" = build ]; then
+  exec ./mvnw -B -ntp compile
+fi
 if [ -x /usr/libexec/java_home ]; then
   JAVA_HOME=$(/usr/libexec/java_home -v '21+')
 fi
-classes=output/app
-if [ "$1" = build ]; then
-  mkdir -p "$classes"
-  "$JAVA_HOME/bin/javac" --release 21 -encoding UTF-8 -cp 'lib/*' -d "$classes" src/*/*.java
-  exit
+if [ ! -s target/runtime.classpath ] || [ ! -d target/classes ]; then
+  echo 'Run ./java.sh build before launching the application.' >&2
+  exit 1
 fi
-exec "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED -cp "$classes:lib/*" "$@"
+exec "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED \
+  -cp "$PWD/target/classes:$(cat target/runtime.classpath)" "$@"

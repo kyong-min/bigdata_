@@ -10,3 +10,4 @@ __pycache__/
 /fracs/face_landmarker.task
 /fracs/*.onnx
 /lib/*.dylib
+/target/
