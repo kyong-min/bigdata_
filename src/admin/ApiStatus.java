@@ -1,5 +1,8 @@
 package admin;
 
+import util.Events;
+import util.Events.Code;
+
 import java.awt.*;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -89,6 +92,7 @@ final class ApiStatus extends JPanel {
                 try {
                     display(get());
                 } catch (Exception failure) {
+                    Events.warn(Code.ADMIN_STATUS, failure);
                     display("CONFIG UNKNOWN UNKNOWN None None");
                 } finally {
                     check.setEnabled(true);

@@ -40,7 +40,7 @@ Compilation requires only the JDK and Maven dependencies. For inference and the 
 ./java.sh face.Vision
 ```
 
-The test phase checks [runtime file hashes](dependencies.sha256) and runs eight isolated Java checks through JUnit 5. Review the Surefire reports in `target/surefire-reports/`. Update the manifest after independently verifying any dependency or model upgrade. The application JAR in `target/` excludes dependencies, native assets, and test classes. Use `./java.sh` to launch from the repository root.
+The test phase checks [runtime file hashes](dependencies.sha256) and runs nine isolated Java checks through JUnit 5. Review the Surefire reports in `target/surefire-reports/`. Update the manifest after independently verifying any dependency or model upgrade. The application JAR in `target/` excludes dependencies, native assets, and test classes. Use `./java.sh` to launch from the repository root.
 
 - `./mvnw test` runs the regression suite. Once the wrapper, plugins, and dependencies are cached, use `./mvnw -o clean verify` for an offline build.
 - `bash tests/java.sh face.Benchmark` runs the suite followed by an optional benchmark. The public dataset is separate.
@@ -157,6 +157,37 @@ Check server warnings for deletion failures. The server retries on the next cycl
 
 Cleanup uses ordinary file deletion. Apply separate retention and disposal policies to backups, snapshots, evaluation data, and copies on other devices. Employee records, access logs, and change history are retained.
 
+## Operational logs and troubleshooting
+
+Application events use one JSON object per line on standard error. Standard output remains available for tool results, including generated launchd files and backup names. Keep the output of the privileged duplicate audit private because it contains employee IDs. JVM, native library, and third-party library diagnostics may also appear on standard error. Use the optional application log files for JSON-only ingestion.
+
+To enable local files, create a dedicated directory outside the checkout, owned by the account running the service. Repeat for each service account. Set the variable in the service environment and regenerate launchd jobs when changing their settings.
+
+```sh
+install -d -m 700 "$HOME/.fracs/logs"
+export FRACS_LOG_DIR="$HOME/.fracs/logs"
+```
+
+The application rotates `fracs-<slot>-<generation>.jsonl` at approximately 5 MB, keeping five files per writer slot. A missing or unsafe configured directory produces `LOG_FILE_UNAVAILABLE` on standard error. Without this setting, file logging is off except for the monitor's existing rotating event log. Keep log access restricted and apply the organization's retention policy.
+
+Each event has a UTC `time`, `level`, stable `event` code, process ID (`pid`), and UUID (`trace`). INFO covers normal activity, WARN covers recoverable problems and rejected API requests, and ERROR covers failed operations. For an incident, search the server and client logs for the reference shown in the GUI or the API response header `X-Request-ID`.
+
+```sh
+grep -F -- 'paste-the-incident-uuid-here' "$FRACS_LOG_DIR"/*.jsonl
+```
+
+| Event or field | What to check |
+|---|---|
+| `AUTH_LOOKUP`, `AUTH_MATCH`, `AUTH_RECORD` | Eligibility lookup, matcher process, or the audit and lockout transaction. A normal rejected match is an access decision. |
+| `ReferenceUnavailable`, `ReferenceDecryptionFailed` | Enrollment file and key availability, then file integrity and key selection. |
+| `DB_CHECK`, `sqlState`, `dbCode` | Service credentials, grants, TLS, and schema. Check `secondary` and `suppressed` for additional cleanup failures. |
+| `MODEL_CHECK` | Exit 11 indicates key access, 12 indicates model initialization, 13 indicates enrollment data, and −1 indicates a process or timeout failure. |
+| `API_START_ENROLLMENT`, `API_REVIEW`, `API_COMMIT` | Check `status`, `elapsedMs`, and the matching terminal trace. Successful health polls are omitted. |
+| `BACKUP`, `RESTORE` | Check the child exit code or timeout cause. `IdleTimeout` indicates stalled I/O and `OverallTimeout` indicates the total deadline. Keep an incomplete recovery database isolated. |
+| `HEALTH_CHANGE`, `ALERT_DELIVERY_FAILED` | Check API, DB, model or certificate health and the alert channel. |
+
+[Events.java](src/util/Events.java) records exception types and application locations without raw exception messages, stack dumps, SQL text, credentials, tokens, employee IDs, or image bytes. The application log is separate from MySQL access and administrator audit records. Normal user cancellation and failed biometric matches do not generate service errors.
+
 ## Startup checks
 
 Run from the repository root. In Eclipse, use `server.ServerMain` as the main class and enter the options under **Program arguments**.
@@ -177,7 +208,7 @@ The server tries the interactive password, password file, and environment variab
 
 ## Run the demo
 
-1. Set the working directory to the repository root and run `server.ServerMain` in Eclipse. Wait for `Server is ready`. The clients look up `AuthService` locally on port 1099. The registry and service listen on IPv4 loopback (`127.0.0.1`). Client sockets allow up to three seconds to connect and 45 seconds of inactivity while reading a response. A client timeout does not cancel an operation already running on the server.
+1. Set the working directory to the repository root and run `server.ServerMain` in Eclipse. Wait for the `SERVER_READY` event. The clients look up `AuthService` locally on port 1099. The registry and service listen on IPv4 loopback (`127.0.0.1`). Client sockets allow up to three seconds to connect and 45 seconds of inactivity while reading a response. A client timeout does not cancel an operation already running on the server.
 2. Run `client.ClientMain` or start both components with `launcher.SystemLauncher`. Enter the employee ID and press **Start capture**. Hold each expression until the beep. Standard prompts total 9 seconds (1.2 seconds for setup and each action, 0.75 seconds for each neutral return). Select **Slow capture** for 15.3 seconds. Camera startup, frame timing and server processing add to these durations. Enable sound for the eyes-closed prompt. File arguments are rejected.
 3. Check `accesslog` after completing a challenge. Successful matches and rejections for registered employees are recorded as `success` and `fail`. The database supplies the timestamp. Unknown IDs return a rejection without an employee log row. Missing or unreadable enrollment images produce a service error without incrementing the employee lockout counter. Infrastructure and audit-write failures appear as errors in the client.
 

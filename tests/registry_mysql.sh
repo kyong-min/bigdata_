@@ -5,7 +5,7 @@ umask 077
 tmp=$(mktemp -d /private/tmp/fracsregistry.XXXXXXXX)
 bin=/usr/local/mysql/bin
 port=43489
-unset EMPLOYEE_DB_CA FACE_REGISTRY_CA
+unset EMPLOYEE_DB_CA FACE_REGISTRY_CA FRACS_LOG_DIR
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=TestDBRoot \
   -addext basicConstraints=critical,CA:TRUE -keyout "$tmp/root.key" -out "$tmp/root.pem" 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -subj /CN=127.0.0.1 -keyout "$tmp/db.key" -out "$tmp/db.csr" 2>/dev/null

@@ -1,5 +1,8 @@
 package server;
 
+import util.Events;
+import util.Events.Code;
+
 import util.DBUtil;
 import util.DatabaseCheck;
 
@@ -7,23 +10,20 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.concurrent.TimeUnit;
-import java.util.logging.Logger;
 
 final class StartupCheck {
-    private static final Logger LOG = Logger.getLogger(StartupCheck.class.getName());
 
     static void verify(DBUtil database) {
         String problem = null;
         try {
             DatabaseCheck.verify(database);
-            LOG.info("DB 접속, 스키마 및 SQL 권한 점검 통과");
+            Events.info(Code.DB_READY);
         } catch (SQLException failure) {
             problem = DatabaseCheck.describe(failure);
-            LOG.severe(problem);
+            Events.error(Code.DB_CHECK, failure);
         }
         String matcher = checkMatcher();
         if (matcher != null) {
-            LOG.severe(matcher);
             problem = problem == null ? matcher : problem + " / " + matcher;
         }
         if (problem != null) throw new IllegalStateException(problem);
@@ -33,15 +33,23 @@ final class StartupCheck {
         Process process = null;
         try {
             process = util.JavaProcess.matcher("--check").start();
-            if (!process.waitFor(45, TimeUnit.SECONDS)) return "얼굴 인증 시작 점검 시간 초과";
+            if (!process.waitFor(45, TimeUnit.SECONDS)) {
+                Events.modelCheck(-1, new java.util.concurrent.TimeoutException());
+                return "얼굴 인증 시작 점검 시간 초과";
+            }
+            if (process.exitValue() != 0 && process.exitValue() != 14)
+                Events.modelCheck(process.exitValue(), null);
             try (var output = process.getInputStream()) {
                 return switch (process.exitValue()) {
                     case 0, 14 -> {
                         if (!new String(output.readNBytes(7), StandardCharsets.US_ASCII)
-                                .equals("READY\n")) yield "Java 시작 점검 응답 오류";
-                        LOG.info("Java, 암호화 키, 얼굴 검출기 및 생체 감지 모델 점검 통과");
+                                .equals("READY\n")) {
+                            Events.modelCheck(process.exitValue(), new IOException());
+                            yield "Java 시작 점검 응답 오류";
+                        }
+                        Events.info(Code.MODEL_READY);
                         if (process.exitValue() == 14)
-                            LOG.warning("등록된 얼굴이 없습니다. 등록 전에는 얼굴 인증이 불가능합니다.");
+                            Events.warn(Code.NO_ENROLLMENTS, null);
                         yield null;
                     }
 
@@ -52,8 +60,10 @@ final class StartupCheck {
                 };
             }
         } catch (IOException failure) {
+            Events.modelCheck(-1, failure);
             return "Java 인증 프로세스 실행 실패";
         } catch (InterruptedException failure) {
+            Events.modelCheck(-1, failure);
             Thread.currentThread().interrupt();
             return "시작 점검이 중단되었습니다.";
         } finally {

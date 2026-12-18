@@ -181,6 +181,7 @@ final class Registry implements AutoCloseable {
             try (var r = lock.executeQuery("SELECT GET_LOCK('fracs.enrollment.v1',5)")) {
                 if (!r.next() || r.getInt(1) != 1) throw new SQLException("busy");
             }
+            Exception primary = null;
             try {
                 db.setAutoCommit(false);
                 var ids = new HashSet<String>();
@@ -228,10 +229,20 @@ final class Registry implements AutoCloseable {
                 db.commit();
                 db.setAutoCommit(true);
             } catch (Exception e) {
-                db.rollback();
+                primary = e;
+                try {
+                    db.rollback();
+                } catch (SQLException rollback) {
+                    e.addSuppressed(rollback);
+                }
                 throw e;
             } finally {
-                lock.execute("SELECT RELEASE_LOCK('fracs.enrollment.v1')");
+                try {
+                    lock.execute("SELECT RELEASE_LOCK('fracs.enrollment.v1')");
+                } catch (SQLException release) {
+                    if (primary == null) throw release;
+                    primary.addSuppressed(release);
+                }
             }
         }
     }

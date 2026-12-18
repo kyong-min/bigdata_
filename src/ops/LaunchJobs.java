@@ -1,5 +1,8 @@
 package ops;
 
+import util.Events;
+import util.Events.Code;
+
 import com.google.gson.*;
 
 import util.JavaProcess;
@@ -50,7 +53,11 @@ public final class LaunchJobs {
         return settings;
     }
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) {
+        Events.cli(Code.LAUNCH_CONFIG, () -> runCommand(args));
+    }
+
+    private static void runCommand(String[] args) throws Exception {
         var config = JsonParser.parseString(Files.readString(Path.of(args[0]))).getAsJsonObject();
         Path out = Path.of(args[1]);
         var users = new HashSet<String>();
@@ -77,6 +84,7 @@ public final class LaunchJobs {
                             : List.of("REG_API_HOST", "REG_MONITOR_DIR"));
             var allowed = new HashSet<>(required);
             allowed.add("REG_API_PORT");
+            allowed.add("FRACS_LOG_DIR");
             allowed.addAll(
                     api
                             ? List.of(

@@ -1,5 +1,8 @@
 package server;
 
+import util.Events;
+import util.Events.Code;
+
 import interface_.AuthService;
 
 import util.AuthInput;
@@ -13,14 +16,11 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 
 final class AuthServiceImpl implements AuthService {
-    private static final Logger LOGGER = Logger.getLogger(AuthServiceImpl.class.getName());
     final MatcherPool matchers = new MatcherPool();
     private final AccessRepository repository;
     private final Semaphore matchSlots = new Semaphore(MatcherPool.LIMIT);
@@ -49,13 +49,14 @@ final class AuthServiceImpl implements AuthService {
         }
         try {
             if (!matchSlots.tryAcquire(2, TimeUnit.SECONDS)) {
-                throw new RemoteException("Face verification is busy. Try again later.");
+                throw Events.remote(Code.AUTH_BUSY, null);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new RemoteException("Face verification was interrupted.");
+            throw Events.remote(Code.AUTH_INTERRUPTED, e);
         }
 
+        Code stage = Code.AUTH_LOOKUP;
         try {
             if (!validSequence(faceImage)) {
                 return false;
@@ -65,23 +66,23 @@ final class AuthServiceImpl implements AuthService {
                 return false;
             }
             if (!activeEmployees.add(registeredId)) {
-                throw new RemoteException(
-                        "Face verification is already in progress for this employee.");
+                throw Events.remote(Code.AUTH_BUSY, null);
             }
             try {
+                stage = Code.AUTH_MATCH;
                 boolean matched = matchers.match(registeredId, faceImage, attempt.poses());
+                stage = Code.AUTH_RECORD;
                 return repository.recordAccess(registeredId, matched);
             } finally {
                 activeEmployees.remove(registeredId);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new RemoteException("Face verification was interrupted.");
+            throw Events.remote(Code.AUTH_INTERRUPTED, e);
         } catch (RemoteException e) {
             throw e;
-        } catch (IOException | SQLException e) {
-            LOGGER.log(Level.SEVERE, "Face verification or access recording failed", e);
-            throw new RemoteException("Face verification or access recording failed.");
+        } catch (IOException | SQLException | RuntimeException e) {
+            throw Events.remote(stage, e);
         } finally {
             matchSlots.release();
         }

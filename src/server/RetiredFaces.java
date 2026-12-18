@@ -1,5 +1,8 @@
 package server;
 
+import util.Events;
+import util.Events.Code;
+
 import util.AuthInput;
 import util.DBUtil;
 import java.io.IOException;
@@ -7,11 +10,9 @@ import java.nio.file.*;
 import java.sql.SQLException;
 import java.util.HashSet;
 import java.util.concurrent.*;
-import java.util.logging.Logger;
 
 /** RESIGNED is terminal. Repeat scans also cover late files and interrupted deletions. */
 final class RetiredFaces implements AutoCloseable {
-    private static final Logger LOG = Logger.getLogger(RetiredFaces.class.getName());
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().daemon().name("retired-face-cleanup").factory());
 
@@ -19,9 +20,9 @@ final class RetiredFaces implements AutoCloseable {
         worker.scheduleWithFixedDelay(() -> {
             try {
                 int removed = purge(db, Path.of("fracs", "dataset"));
-                if (removed > 0) LOG.info("퇴사자 얼굴 파일 삭제 완료 " + removed + "건");
+                if (removed > 0) Events.purged(removed);
             } catch (SQLException | IOException | RuntimeException failure) {
-                LOG.warning("퇴사자 파일 폐기 미완료. DB 및 폴더 권한 확인 필요. 30초 후 재시도");
+                Events.warn(Code.RETIRED_PURGE, failure);
             }
         }, 0, 30, TimeUnit.SECONDS);
     }
@@ -44,7 +45,7 @@ final class RetiredFaces implements AutoCloseable {
             }
         }
         int removed = 0;
-        boolean failed = false;
+        IOException failure = null;
         try (var files = Files.newDirectoryStream(folder)) {
             for (var file : files) {
                 String name = file.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
@@ -52,14 +53,14 @@ final class RetiredFaces implements AutoCloseable {
                 if (dot < 1 || !(name.endsWith(".face") || name.endsWith(".jpg"))
                         || !retired.contains(name.substring(0, dot))) continue;
                 try {
-                    if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) failed = true;
+                    if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) throw new IOException();
                     else if (Files.deleteIfExists(file)) removed++;
                 } catch (IOException e) {
-                    failed = true;
+                    if (failure == null) failure = e;
                 }
             }
         }
-        if (failed) throw new IOException("Some files could not be removed");
+        if (failure != null) throw failure;
         return removed;
     }
 

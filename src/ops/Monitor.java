@@ -1,5 +1,8 @@
 package ops;
 
+import util.Events;
+import util.Events.Code;
+
 import static registration.Transport.JSON;
 
 import face.Filesafe;
@@ -34,7 +37,6 @@ public final class Monitor {
 
     record State(List<String> issues, String instance, long sent, boolean retry) {}
 
-    private static final Logger LOG = Logger.getLogger("fracs-monitor");
 
     private static int days(X509Certificate cert) {
         return Math.toIntExact(
@@ -127,7 +129,7 @@ public final class Monitor {
         String event =
                 (restart ? "RESTART " : "")
                         + (issues.isEmpty() ? "HEALTHY" : String.join(" ", issues));
-        if (change) LOG.info(event);
+        if (change) Events.health(event, issues.isEmpty());
         long last = old.sent;
         boolean retry = false;
         if (alert != null && (change || old.retry || (!issues.isEmpty() && now - last >= 86400))) {
@@ -135,24 +137,27 @@ public final class Monitor {
                 alert.send(event);
                 last = now;
             } catch (Exception failure) {
-                LOG.warning("ALERT_DELIVERY_FAILED");
+                Events.warn(Code.ALERT_DELIVERY_FAILED, failure);
                 retry = true;
             }
         }
         return new State(issues, instance, last, retry);
     }
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) {
+        Events.cli(Code.MONITOR, () -> runCommand(args));
+    }
+
+    private static void runCommand(String[] args) throws Exception {
         if (args.length == 1 && args[0].equals("gui")) {
             System.out.println(inspect().display());
             return;
         }
         Path dir = Filesafe.privatePath(Path.of(Filesafe.env("REG_MONITOR_DIR")));
         var handler = new FileHandler(dir.resolve("events-%g.log").toString(), 1_000_000, 6, true);
-        handler.setFormatter(new SimpleFormatter());
-        LOG.addHandler(handler);
+        Events.attach(handler);
         Alert alert = System.getenv("REG_ALERT_URL_FILE") == null ? null : Monitor::send;
-        if (alert == null) LOG.warning("WEBHOOK_DISABLED");
+        if (alert == null) Events.warn(Code.WEBHOOK_DISABLED, null);
         var file = dir.resolve("state.json");
         State state = new State(List.of(), null, 0, false);
         if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
@@ -160,7 +165,7 @@ public final class Monitor {
                 State saved = JSON.fromJson(Files.readString(file), State.class);
                 if (saved != null && saved.issues != null) state = saved;
             } catch (com.google.gson.JsonParseException e) {
-                LOG.warning("Invalid monitor state");
+                Events.warn(Code.INVALID_MONITOR_STATE, e);
             }
         }
         while (true) {

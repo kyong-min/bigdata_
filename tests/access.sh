@@ -30,5 +30,8 @@ run_java server.LockoutPersistenceTest
 run_java server.EmployeeAccessTest
 run_java admin.AccessAdminTest
 run_java server.RetiredFacesTest
-run_java test.AuthInputValidationTest
+mkdir "$tmp/events"
+FRACS_LOG_DIR="$tmp/events" run_java test.AuthInputValidationTest
+grep -q '"cause":"ReferenceUnavailable"' "$tmp/events"/*.jsonl
+if grep -qF 'demo02' "$tmp/events"/*.jsonl; then exit 1; fi
 )

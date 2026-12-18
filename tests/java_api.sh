@@ -30,7 +30,7 @@ for mode in failure live fixture; do
     pid=$!
     for i in {1..40}; do
         kill -0 "$pid" || { tail -20 "$tmp/service.log"; exit 1; }
-        grep -q 'Registration API ready' "$tmp/service.log" && break
+        grep -q '"event":"API_READY"' "$tmp/service.log" && break
         sleep .2
     done
     for i in {1..25}; do
@@ -45,6 +45,8 @@ for mode in failure live fixture; do
     else
         [[ $status == "OK OK OK "* ]]
         station registration.ClientIT "$mode"
+        grep -q '"event":"API_START_ENROLLMENT".*"status":403' "$tmp/service.log"
+        if grep -qFf "$tmp/token" "$tmp/service.log"; then exit 1; fi
         if [ "$mode" = live ]; then station admin.ApiStatusTest; fi
     fi
     stop_api

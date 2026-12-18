@@ -31,3 +31,9 @@ plutil -lint output/jobs-preview/*.plist
 ## 검증
 
 `bash tests/java.sh` 및 `bash tests/registry_mysql.sh`를 사용한다. 테스트는 임시 DB·인증서와 로컬 프로세스를 사용하며 실제 launchd 작업 활성화나 외부 알림 전송은 하지 않는다.
+
+## 장애 로그 조회
+
+등록 API와 감시 프로세스의 표준 오류에서 한 줄 JSON 이벤트를 확인한다. 파일 저장이 필요하면 각 서비스 계정 전용 0700 디렉터리를 프로젝트 외부에 만들고 launchd 설정의 해당 env에 FRACS_LOG_DIR 절대 경로를 추가한 뒤 plist를 다시 생성한다. 기존 REG_MONITOR_DIR의 감시 로그는 유지된다. 새 파일은 작성 슬롯당 약 5 MB씩 최대 5개다.
+
+단말의 오류 로그에 있는 trace 또는 응답의 X-Request-ID를 서버 로그에서 조회한다. API_START_ENROLLMENT, API_REVIEW, API_COMMIT은 등록 단계를 나타낸다. status는 HTTP 상태, elapsedMs는 처리 시간이다. API_DB_PROBE와 API_AI_PROBE는 자가진단 프로세스 실패다. HTTP 응답에 서버 예외 원문을 보내지 않는다. 등록 승인 이력과 사원 조회는 기존 관리자 기능을 사용한다.

@@ -1,11 +1,22 @@
 package ops;
 
+import util.Events;
+import util.Events.Code;
+
 import java.io.*;
 import java.util.concurrent.*;
 
 import static java.util.concurrent.TimeUnit.*;
 
 final class BackupDeadline {
+    private static final class OverallTimeout extends TimeoutException {
+        OverallTimeout() { super("Overall deadline exceeded"); }
+    }
+
+    private static final class IdleTimeout extends TimeoutException {
+        IdleTimeout() { super("MySQL transfer stalled"); }
+    }
+
     interface Transfer {
         void run(Process process) throws Exception;
     }
@@ -34,7 +45,7 @@ final class BackupDeadline {
     }
 
     void check() throws TimeoutException {
-        if (end - System.nanoTime() <= 0) throw new TimeoutException("Overall deadline exceeded");
+        if (end - System.nanoTime() <= 0) throw new OverallTimeout();
     }
 
     void progress() {
@@ -60,7 +71,7 @@ final class BackupDeadline {
             if (!process.waitFor(grace, MILLISECONDS)) {
                 handle.destroyForcibly();
                 if (!process.waitFor(2, SECONDS))
-                    System.err.println("Backup child did not exit after forced termination");
+                    Events.error(Code.BACKUP_CHILD_STUCK, null);
             }
         } catch (InterruptedException interrupted) {
             handle.destroyForcibly();
@@ -72,7 +83,8 @@ final class BackupDeadline {
         progress();
         var task = new FutureTask<Void>(() -> {
             transfer.run(process);
-            if (process.waitFor() != 0) throw new IOException("MySQL command failed");
+            int exit = process.waitFor();
+            if (exit != 0) throw new Events.ProcessFailure(exit);
             return null;
         });
         try {
@@ -83,7 +95,7 @@ final class BackupDeadline {
                 long remaining = Math.min(end - now, idle - (now - lastProgress));
                 if (remaining <= 0) {
                     check();
-                    throw new TimeoutException("MySQL transfer stalled");
+                    throw new IdleTimeout();
                 }
                 try {
                     task.get(remaining, NANOSECONDS);

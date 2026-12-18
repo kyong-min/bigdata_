@@ -5,6 +5,8 @@ import static face.Filesafe.env;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import face.Filesafe;
+import util.Events;
+import util.Events.Code;
 
 import java.io.*;
 import java.nio.*;
@@ -244,17 +246,19 @@ public final class Backup {
         System.out.println("격리 복구 완료 · 출입 및 등록 차단");
     }
 
-    public static void main(String[] args) throws Exception {
-        if (args.length == 0) throw new IllegalArgumentException("Missing backup command");
-        var backup = new Backup(new BackupDeadline(args[0].equals("restore")), Backup::run);
-        try {
+    public static void main(String[] args) {
+        Code code = switch (args.length == 0 ? "" : args[0]) {
+            case "restore" -> Code.RESTORE;
+            case "verify" -> Code.VERIFY_ARCHIVE;
+            case "schedule" -> Code.BACKUP_SCHEDULE;
+            default -> Code.BACKUP;
+        };
+        Events.cli(code, () -> {
+            if (args.length == 0) throw new IllegalArgumentException();
+            var backup = new Backup(new BackupDeadline(code == Code.RESTORE), Backup::run);
             backup.execute(args);
-        } catch (java.util.concurrent.TimeoutException timeout) {
-            System.err.println("FRACS " + args[0] + " timeout: " + timeout.getMessage());
-            if (args[0].equals("restore"))
-                System.err.println("Incomplete recovery database. Keep isolated and retry with a new name.");
-            System.exit(124);
-        }
+            Events.info(code);
+        });
     }
 
     void execute(String... args) throws Exception {
@@ -269,6 +273,7 @@ public final class Backup {
                             "BACKUP_SOCKET",
                             "BACKUP_DB",
                             "BACKUP_KEEP",
+                            "FRACS_LOG_DIR",
                             "BACKUP_TIMEOUT_SECONDS",
                             "BACKUP_IDLE_SECONDS",
                             "BACKUP_GRACE_SECONDS"))

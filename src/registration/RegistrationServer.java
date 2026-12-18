@@ -1,5 +1,8 @@
 package registration;
 
+import util.Events;
+import util.Events.Code;
+
 import static registration.Transport.JSON;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -243,7 +246,17 @@ public final class RegistrationServer {
     }
 
     private void handle(HttpExchange request) throws IOException {
+        String trace = Events.id();
+        long started = System.nanoTime();
         try (request) {
+            Code operation = switch (request.getRequestURI().getPath()) {
+                case "/v1/start" -> Code.API_START_ENROLLMENT;
+                case "/v1/review" -> Code.API_REVIEW;
+                case "/v1/commit" -> Code.API_COMMIT;
+                case "/v1/status" -> Code.API_STATUS;
+                default -> Code.API_REQUEST;
+            };
+            Throwable failure = null;
             int code = 200;
             Object result = Map.of("error", "registration unavailable");
             try {
@@ -252,19 +265,29 @@ public final class RegistrationServer {
                 code = e.code;
             } catch (IllegalArgumentException | JsonParseException | SecurityException e) {
                 code = 422;
+                failure = e;
             } catch (Exception e) {
                 code = 503;
-                System.err.println("Registration error: " + e.getClass().getSimpleName());
+                failure = e;
             }
+            if (code != 200 || operation != Code.API_STATUS)
+                Events.http(operation, trace, code,
+                        TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started), failure);
+            request.getResponseHeaders().set("X-Request-ID", trace);
             byte[] data = JSON.toJson(result).getBytes(UTF_8);
             request.getResponseHeaders().set("Cache-Control", "no-store");
             request.getResponseHeaders().set("Content-Type", "application/json");
             request.sendResponseHeaders(code, data.length);
             request.getResponseBody().write(data);
+        } catch (IOException failure) {
+            Events.http(Code.API_RESPONSE, trace, 500,
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started), failure);
+            throw failure;
         }
     }
 
     private static String probe(String main) {
+        Code code = main.equals("face.Vision") ? Code.API_AI_PROBE : Code.API_DB_PROBE;
         Process p = null;
         try {
             var builder =
@@ -276,8 +299,13 @@ public final class RegistrationServer {
                         .keySet()
                         .removeIf(k -> k.startsWith("REG_") || k.startsWith("FACE_"));
             p = builder.start();
-            return p.waitFor(40, TimeUnit.SECONDS) && p.exitValue() == 0 ? "OK" : "FAIL";
+            if (!p.waitFor(40, TimeUnit.SECONDS)) throw new TimeoutException();
+            if (p.exitValue() == 0) return "OK";
+            Events.warn(code, new Events.ProcessFailure(p.exitValue()));
+            return "FAIL";
         } catch (Exception e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            Events.warn(code, e);
             return "FAIL";
         } finally {
             if (p != null && p.isAlive()) p.destroyForcibly();
@@ -322,10 +350,14 @@ public final class RegistrationServer {
                                     server.stop(1);
                                 }));
         server.start();
-        System.out.println("Registration API ready");
+        Events.info(Code.API_READY);
     }
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) {
+        Events.cli(Code.API_START, () -> runCommand(args));
+    }
+
+    private static void runCommand(String[] args) throws Exception {
         Transport.requireAdmin();
         new RegistrationServer(new Vision(), null).start();
     }

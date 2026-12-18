@@ -9,6 +9,8 @@ import java.util.concurrent.*;
 /** A process is leased exclusively until one complete, correlated reply arrives. */
 final class MatcherPool implements AutoCloseable {
     static final int LIMIT = 4;
+    private static final class ReferenceUnavailable extends IOException {}
+    private static final class ReferenceDecryptionFailed extends IOException {}
     interface Launcher {
         Process start() throws IOException;
     }
@@ -88,6 +90,8 @@ final class MatcherPool implements AutoCloseable {
         return switch (in.readUnsignedByte()) {
             case 0 -> false;
             case 1 -> true;
+            case 2 -> throw new ReferenceUnavailable();
+            case 3 -> throw new ReferenceDecryptionFailed();
             default -> throw new IOException("Invalid matcher response");
         };
     }

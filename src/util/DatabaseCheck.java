@@ -34,7 +34,8 @@ public final class DatabaseCheck {
     }
 
     public static String describe(SQLException failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+        Throwable cause = failure;
+        for (int depth = 0; cause != null && depth < 12; depth++, cause = cause.getCause()) {
             if (cause instanceof javax.net.ssl.SSLException
                     || cause instanceof java.security.cert.CertificateException)
                 return "DB TLS 연결 실패. 서버 인증서, 접속 호스트명과 CA를 확인하세요.";

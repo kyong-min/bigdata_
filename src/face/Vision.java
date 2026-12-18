@@ -1,5 +1,8 @@
 package face;
 
+import util.Events;
+import util.Events.Code;
+
 import org.opencv.core.*;
 import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.imgproc.Imgproc;
@@ -288,7 +291,11 @@ public final class Vision implements AutoCloseable {
         }
     }
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) {
+        Events.cli(Code.FACE_VISION, () -> runCommand(args));
+    }
+
+    private static void runCommand(String[] args) throws Exception {
         try (var engine = new Vision()) {
             engine.check();
             System.out.println("AI ready");

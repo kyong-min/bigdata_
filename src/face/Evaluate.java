@@ -1,5 +1,8 @@
 package face;
 
+import util.Events;
+import util.Events.Code;
+
 import registration.Transport;
 
 import util.AuthInput;
@@ -105,7 +108,11 @@ public final class Evaluate {
         System.out.println(Transport.JSON.toJson(result));
     }
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) {
+        Events.cli(Code.FACE_EVALUATE, () -> runCommand(args));
+    }
+
+    private static void runCommand(String[] args) throws Exception {
         if (args.length != 1 && !(args.length == 2 && args[1].equals("--live")))
             throw new IllegalArgumentException();
         try (var vision = new Vision()) {

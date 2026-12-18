@@ -12,6 +12,9 @@ public final class ClientIT {
     static com.google.gson.JsonObject call(String action, String ticket, String body, int expected)
             throws Exception {
         var reply = Transport.call(action, token, ticket, body.getBytes());
+        String trace = reply.headers().firstValue("X-Request-ID").orElseThrow();
+        check(UUID.fromString(trace).version() == 4);
+        if (expected != 200) check(reply.body().equals("{\"error\":\"registration unavailable\"}"));
         if (reply.statusCode() != expected)
             throw new AssertionError(
                     action + " got " + reply.statusCode() + " expected " + expected);

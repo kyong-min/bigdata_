@@ -1,5 +1,8 @@
 package registration;
 
+import util.Events;
+import util.Events.Code;
+
 import static registration.Transport.JSON;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -35,7 +38,8 @@ public final class Enroll {
             throw new SecurityException();
         var resp = Transport.call(action, Filesafe.secret("REG_API_TOKEN_FILE"), ticket, body);
         if (resp.statusCode() != 200)
-            throw new IOException("Registration HTTP " + resp.statusCode());
+            throw new Events.ApiFailure(resp.headers().firstValue("X-Request-ID").orElse(null),
+                    resp.statusCode());
         return JsonParser.parseString(resp.body()).getAsJsonObject();
     }
 
@@ -228,7 +232,11 @@ public final class Enroll {
                 LinkOption.NOFOLLOW_LINKS);
     }
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) {
+        Events.cli(Code.ENROLL, () -> runCommand(args));
+    }
+
+    private static void runCommand(String[] args) throws Exception {
         if (args.length != 1) throw new IllegalArgumentException("Enroll EMPLOYEE_ID");
         String id = args[0];
         Transport.requireAdmin();

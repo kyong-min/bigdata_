@@ -1,5 +1,8 @@
 package client;
 
+import util.Events;
+import util.Events.Code;
+
 import interface_.AuthService;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfByte;
@@ -21,13 +24,14 @@ import java.rmi.NotBoundException;
 import java.rmi.RemoteException;
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 public class ClientMain {
-    private static final Logger LOGGER = Logger.getLogger(ClientMain.class.getName());
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) {
+        Events.cli(Code.CLIENT_START, () -> run(args));
+    }
+
+    public static void run(String[] args) throws Exception {
         if (args.length != 0) throw new IllegalArgumentException("파일 인증은 지원하지 않습니다.");
         try {
             runAuthentication();
@@ -70,7 +74,7 @@ public class ClientMain {
         try {
             authService = AuthClientConnection.connect();
         } catch (RemoteException | NotBoundException e) {
-            LOGGER.log(Level.WARNING, "인증 서버에 연결하지 못했습니다.", e);
+            Events.warn(Code.CLIENT_CONNECT, e);
             showMessage("인증 서버에 연결할 수 없습니다.");
             return;
         }
@@ -89,14 +93,15 @@ public class ClientMain {
         } catch (CancellationException cancelled) {
             return;
         } catch (RemoteException e) {
+            Events.warn(Code.CLIENT_CONNECT, e);
             showMessage("인증 서버에 연결할 수 없습니다.");
             return;
         } catch (UnsatisfiedLinkError e) {
-            LOGGER.log(Level.SEVERE, "OpenCV 로드 실패", e);
+            Events.error(Code.CLIENT_NATIVE, e);
             showMessage("OpenCV 네이티브 라이브러리를 로드할 수 없습니다.");
             return;
         } catch (RuntimeException e) {
-            LOGGER.log(Level.WARNING, "웹캠 촬영 실패", e);
+            Events.warn(Code.CLIENT_CAPTURE, e);
             showMessage("웹캠 촬영에 실패했습니다. 카메라 연결과 해상도 설정을 확인하세요.");
             return;
         }
@@ -109,13 +114,12 @@ public class ClientMain {
             long submitted = System.nanoTime();
             boolean authenticated = authService.verifyChallenge(token, image);
             long finished = System.nanoTime();
-            LOGGER.info("Authentication timing (ms) pace=" + request.pace() + " captureAndSetup=" + (submitted - started) / 1_000_000
-                    + " serverRoundTrip=" + (finished - submitted) / 1_000_000
-                    + " total=" + (finished - started) / 1_000_000);
+            Events.timing(request.pace() == CapturePace.RELAXED,
+                    (submitted - started) / 1_000_000, (finished - submitted) / 1_000_000);
             showMessage(authenticated ? "인증 성공! 출입이 허용되었습니다." : "인증 실패! 출입이 거부되었습니다.");
         } catch (RemoteException e) {
-            LOGGER.log(Level.WARNING, "인증 서버가 요청을 완료하지 못했습니다.", e);
-            showMessage("인증 요청을 완료할 수 없습니다. 잠시 후 다시 시도하세요.");
+            String trace = Events.clientFailure(e);
+            showMessage("인증 요청을 완료할 수 없습니다. 잠시 후 다시 시도하세요.\n문의 번호 " + trace);
         }
     }
 

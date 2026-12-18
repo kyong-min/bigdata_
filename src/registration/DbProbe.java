@@ -1,7 +1,14 @@
 package registration;
 
+import util.Events;
+import util.Events.Code;
+
 public final class DbProbe {
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) {
+        Events.cli(Code.DB_PROBE, () -> runCommand(args));
+    }
+
+    private static void runCommand(String[] args) throws Exception {
         for (var account : Registry.accounts().values()) {
             try (var registry = new Registry(account);
                     var q = registry.db.createStatement()) {

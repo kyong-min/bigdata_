@@ -1,5 +1,8 @@
 package registration;
 
+import util.Events;
+import util.Events.Code;
+
 import face.*;
 
 import java.nio.file.*;
@@ -114,7 +117,11 @@ public final class Maintenance {
         }
     }
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) {
+        Events.cli(Code.MAINTENANCE, () -> runCommand(args));
+    }
+
+    private static void runCommand(String[] args) throws Exception {
         Transport.requireAdmin();
         Files.createDirectories(Filesafe.DATA);
         try (var channel = Enroll.lockFile();

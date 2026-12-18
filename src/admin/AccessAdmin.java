@@ -1,5 +1,8 @@
 package admin;
 
+import util.Events;
+import util.Events.Code;
+
 import util.DBUtil;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
@@ -142,7 +145,7 @@ public final class AccessAdmin extends JPanel {
                 try {
                     for (var row:get()) history.addRow(row);
                 } catch (Exception failure) {
-                    message.setText("이력 조회 실패 · 중앙 DB 연결과 승인 이력 조회 권한을 확인하세요.");
+                    message.setText("이력 조회 실패 · 중앙 DB 연결과 승인 이력 조회 권한을 확인하세요. 문의 " + Events.error(Code.ADMIN_HISTORY, failure));
                     return;
                 }
                 var list = new JTable(history);
@@ -218,7 +221,8 @@ public final class AccessAdmin extends JPanel {
                             : "RESIGNED".equals(action) ? "퇴사 처리 완료 · 얼굴 파일은 서버에서 자동 폐기합니다."
                             : "변경 완료 · "+id+"  (복직 후에는 출입 허용이 별도로 필요합니다.)");
                 } catch (Exception e) {
-                    message.setText("결과 확인 실패 · 계정, 권한 및 연결을 확인하고 새로고침하세요. 재시도 전 상태를 확인하세요.");
+                    message.setText("결과 확인 실패 · 계정, 권한 및 연결을 확인하고 새로고침하세요. 재시도 전 상태를 확인하세요. 문의 "
+                            + Events.error(action == null ? Code.ADMIN_SEARCH : Code.ADMIN_UPDATE, e));
                 } finally {
                     busy=false; table.setEnabled(true); refresh.setEnabled(true); enableActions();
                 }

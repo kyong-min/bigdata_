@@ -1,5 +1,8 @@
 package face;
 
+import util.Events;
+import util.Events.Code;
+
 import interface_.AuthService;
 
 import util.AuthInput;
@@ -16,11 +19,21 @@ public final class Matcher {
         return verifyPacket(vision, id, poses, packet);
     }
 
+    private static final class ReferenceFailure extends IOException {
+        ReferenceFailure(Exception failure) { super(failure); }
+    }
+
     private static boolean verifyPacket(Vision vision, String id, String poses, byte[] packet)
             throws Exception {
         var input = new DataInputStream(new ByteArrayInputStream(packet));
         if (!AuthInput.isValidEmployeeId(id) || !poses.matches("N([EMS]N){4}")) return false;
-        var sequence = vision.new Sequence(vision.reference(Filesafe.decrypt(id)));
+        float[] reference;
+        try {
+            reference = vision.reference(Filesafe.decrypt(id));
+        } catch (Exception failure) {
+            throw new ReferenceFailure(failure);
+        }
+        var sequence = vision.new Sequence(reference);
         int remaining = AuthService.MAX_IMAGE_BYTES;
         for (char pose : poses.toCharArray()) {
             int n = input.readInt();
@@ -57,9 +70,15 @@ public final class Matcher {
                 byte[] packet = new byte[length];
                 in.readFully(packet);
                 // Only models persist. Reload the encrypted reference for every request.
-                boolean matched = verifyPacket(vision, id, poses, packet);
+                int result;
+                try {
+                    result = verifyPacket(vision, id, poses, packet) ? 1 : 0;
+                } catch (ReferenceFailure failure) {
+                    // Return a fixed diagnostic code, never an employee ID, filename or key.
+                    result = failure.getCause() instanceof java.security.GeneralSecurityException ? 3 : 2;
+                }
                 out.writeLong(request);
-                out.writeByte(matched ? 1 : 0);
+                out.writeByte(result);
                 out.flush();
                 if (System.out.checkError()) return;
             }
@@ -93,7 +112,11 @@ public final class Matcher {
         }
     }
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) {
+        Events.cli(Code.MATCHER, () -> runCommand(args));
+    }
+
+    private static void runCommand(String[] args) throws Exception {
         if (args.length == 1 && args[0].equals("--check")) System.exit(startup());
         if (args.length == 1 && args[0].equals("--worker")) {
             serve();

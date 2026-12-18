@@ -107,6 +107,17 @@ public class AuthInputValidationTest {
                         && !LockoutManager.EMPTY.isLocked(5)
                         && state.afterAttempt(5, true).equals(LockoutManager.EMPTY);
             });
+            check("missing enrollment returns only a traceable service error", () -> {
+                try {
+                    remote.verifyChallenge(remote.beginChallenge("demo02"), packet(jpeg));
+                    return false;
+                } catch (RemoteException failure) {
+                    String trace = util.Events.clientFailure(failure);
+                    return failure.getMessage().contains("FRACS incident " + trace)
+                            && !failure.getMessage().contains("demo02")
+                            && !failure.getMessage().contains("ReferenceUnavailable");
+                }
+            });
             check("10 valid packet for unknown employee is rejected", () ->
                     !remote.verifyChallenge(remote.beginChallenge("unknownProbe"), packet(jpeg)));
         }

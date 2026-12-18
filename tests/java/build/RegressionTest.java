@@ -26,7 +26,7 @@ final class RegressionTest {
 
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {
-        "ops.BackupTimeoutTest", "util.MySqlTlsTest", "server.ChallengesTest",
+        "util.EventsTest", "ops.BackupTimeoutTest", "util.MySqlTlsTest", "server.ChallengesTest",
         "client.CapturePaceTest", "server.MatcherResponseTest", "face.FaceTest",
         "ops.OpsTest", "face.Vision"
     })
@@ -42,6 +42,8 @@ final class RegressionTest {
         var env = command.environment();
         env.keySet().removeIf(k -> k.startsWith("BACKUP_") || k.startsWith("EMPLOYEE_DB_")
                 || k.startsWith("FACE_") || k.startsWith("REG_") || k.startsWith("MYSQL_"));
+        env.remove("FRACS_LOG_DIR");
+        if (main.equals("util.EventsTest")) env.put("FRACS_LOG_DIR", files.toString());
         env.put("BACKUP_DIR", files.toString());
         env.put("BACKUP_KEY", key("backup"));
         env.put("FACE_KEY_FILE", key("face"));

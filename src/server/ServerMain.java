@@ -1,5 +1,8 @@
 package server;
 
+import util.Events;
+import util.Events.Code;
+
 import interface_.AuthService;
 import interface_.RmiClientSockets;
 import util.DBUtil;
@@ -14,11 +17,8 @@ import java.rmi.registry.LocateRegistry;
 import java.rmi.registry.Registry;
 import java.rmi.server.RMIServerSocketFactory;
 import java.rmi.server.UnicastRemoteObject;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 public class ServerMain {
-    private static final Logger LOGGER = Logger.getLogger(ServerMain.class.getName());
     private static final RMIServerSocketFactory LOOPBACK_SOCKETS = ServerMain::listenLocally;
 
     private static ServerSocket listenLocally(int port) throws IOException {
@@ -56,7 +56,7 @@ public class ServerMain {
                     authService, 0, clientSockets, LOOPBACK_SOCKETS, AuthServiceImpl::filterInput);
             registry.rebind(AuthService.BINDING, stub);
             server.cleanup.start(database);
-            LOGGER.info("Server is ready");
+            Events.info(Code.SERVER_READY);
             return server;
         } catch (RemoteException | RuntimeException e) {
             server.close();
@@ -123,17 +123,14 @@ public class ServerMain {
             if (flags.contains("--check")) {
                 try (database) {
                     StartupCheck.verify(database);
-                    LOGGER.info("시작 전 점검 완료. RMI 서버는 실행하지 않았습니다.");
+                    Events.info(Code.STARTUP_OK);
                 }
                 return;
             }
             RunningServer server = start(database);
             Runtime.getRuntime().addShutdownHook(new Thread(server::close, "auth-server-shutdown"));
-        } catch (IllegalStateException e) {
-            LOGGER.severe("서버 시작 중단");
-            System.exit(1);
-        } catch (Exception e) {
-            LOGGER.log(Level.SEVERE, "Server exception", e);
+        } catch (Exception | LinkageError e) {
+            Events.error(Code.SERVER_START, e);
             System.exit(1);
         }
     }

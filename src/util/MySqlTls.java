@@ -68,8 +68,7 @@ public final class MySqlTls implements AutoCloseable {
         try {
             Files.deleteIfExists(store);
         } catch (IOException e) {
-            System.getLogger("MySqlTls").log(System.Logger.Level.WARNING,
-                    "Cannot remove temporary MySQL trust store");
+            Events.warn(Events.Code.TLS_STORE_DELETE, e);
         }
         store = null;
     }
