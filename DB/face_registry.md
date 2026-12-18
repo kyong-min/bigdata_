@@ -19,7 +19,7 @@
 | FACE_REGISTRY_PORT / FACE_REGISTRY_DB | 기본 3306 / employee_access_db |
 | FACE_REGISTRY_USER | 지점에 매핑된 개인별 MySQL 계정 |
 | FACE_REGISTRY_PASSWORD_FILE | 개인별 암호 파일 절대경로 (유지보수 전용) |
-| FACE_REGISTRY_CA | 로컬 이외에서 필수. 신뢰할 CA 파일 경로. 호스트명 검증 사용 |
+| FACE_REGISTRY_CA | 원격 연결 필수. MySQL CA 인증서 PEM 파일의 절대 경로. 서버 인증서의 SAN과 접속 주소가 일치해야 함 |
 | FACE_REGISTRY_KEY_FILE | 지점 간 공통인 32바이트 무작위 중앙 키 파일 절대경로 |
 
 키와 암호 파일은 저장소 외부에 두고 POSIX 0600 또는 0400, Windows는 개인 전용 ACL을 사용한다. 중앙 키는 기존 지점별 FACE_KEY_FILE과 분리한다. 비밀 관리 시스템에서 한 번 생성해 중앙 관리 환경에만 제공하고 안전하게 백업한다.  중앙 키를 인증 서버나 GUI 실행 계정에 배포하지 않는다.
@@ -37,6 +37,8 @@
 - 모든 지점의 기존 자료 이관이 끝난 뒤 `./java.sh registration.Enroll EMP001`로 등록한다. 지점 전체 등록 목록이 검토 중 바뀌면 다시 시도한다. 승인은 모든 후보 확인 후 중앙 등록과 함께 커밋된다. 승인 기록에는 양측 지점·사번, 유사도, DB 로그인 계정, 승인 시각, 등록 UUID와 신원 대조 확인 코드가 포함된다. 자유 입력 사유나 사진은 이력에 넣지 않는다.
 - 중앙 커밋 후 지점 파일 쓰기가 실패하면 사번과 지점을 확인하고 중앙 관리 환경에서 원래 지점 설정으로 `./java.sh registration.Maintenance restore --employee EMP001`을 실행한다. 기존 파일은 덮어쓰지 않는다. DB와 파일시스템은 하나의 원자적 트랜잭션이 아니다.
 - 퇴사는 관리 프로시저로 처리한다. RESIGNED 전환과 함께 중앙 사진과 특징을 삭제하며 승인 이력은 유지한다. 로컬 파일은 기존 서버 정리 작업에서 제거한다. 사내 보존 기한에 맞춰 이력과 DB 백업·복제 로그에 별도 접근 및 파기 정책을 적용한다.
+- MySQL TCP 연결은 TLS 1.2 또는 1.3이 필요하다. localhost와 127.0.0.1에서만 CA를 생략할 수 있으며 이때는 암호화만 적용한다. 로컬에서도 CA를 지정하면 서버 신원을 검증한다. CA 교체 후 서비스를 재시작한다.
+- 관리자 GUI와 인증 서버의 원격 DB 연결에는 EMPLOYEE_DB_CA로 MySQL CA 파일의 절대 경로를 설정한다. JDBC URL에 연결 옵션을 추가하지 않는다.
 - 관리자 GUI의 EMPLOYEE_DB_URL은 같은 중앙 DB를 사용한다. 운영 전 DB 백업과 복원 훈련을 별도로 수행한다.
 
 ## 통합 검증

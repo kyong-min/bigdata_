@@ -47,6 +47,7 @@ public final class DBUtil implements AutoCloseable {
         }
     }
 
+    private final MySqlTls tls = new MySqlTls();
     private HikariDataSource pool;
     private boolean closed;
 
@@ -78,9 +79,13 @@ public final class DBUtil implements AutoCloseable {
             config.addDataSourceProperty("connectTimeout", "5000");
             config.addDataSourceProperty("socketTimeout", "5000");
             try {
+                var properties = new java.util.Properties();
+                tls.configure(config.getJdbcUrl(), System.getenv("EMPLOYEE_DB_CA"), properties);
+                config.setDataSourceProperties(properties);
                 pool = new HikariDataSource(config);
                 oneTimePassword = null;
             } catch (RuntimeException e) {
+                tls.close();
                 throw new SQLException("Unable to configure the database pool.", e);
             }
         }
@@ -95,5 +100,6 @@ public final class DBUtil implements AutoCloseable {
             pool.close();
             pool = null;
         }
+        tls.close();
     }
 }

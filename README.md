@@ -66,6 +66,21 @@ Run the enrollment service and station under separate accounts in separate envir
    | `EMPLOYEE_DB_PASSWORD_FILE` | Absolute path to a UTF-8 password file outside the repository. On POSIX, restrict access to the owner (0600 or 0400). |
    | `EMPLOYEE_DB_USER` | Defaults to `project_user` |
    | `EMPLOYEE_DB_URL` | Defaults to `jdbc:mysql://localhost:3306/employee_access_db`. JDBC connect and socket timeouts default to 5 seconds. |
+   | `EMPLOYEE_DB_CA` | Absolute path to a PEM file of trusted MySQL CA certificates. Required for remote employee and administrator connections. |
+
+### MySQL transport security
+
+The authentication server, admin GUI, and enrollment registry share [one JDBC policy](src/util/MySqlTls.java). All TCP connections require TLS 1.2 or 1.3. For remote hosts the driver uses `VERIFY_IDENTITY` with the specified CA bundle and verifies the server name. Choose a DNS name or IPv4 address listed in the certificate SAN. The registry reads `FACE_REGISTRY_CA` separately from the enrollment API's `REG_API_CA`.
+
+For example, configure the employee service with the actual database hostname and CA path before running its preflight check.
+
+```sh
+export EMPLOYEE_DB_URL=jdbc:mysql://db.example.test:3306/employee_access_db
+export EMPLOYEE_DB_CA=/etc/fracs/mysql-ca.pem
+./java.sh util.DBTest
+```
+
+Only `localhost` and `127.0.0.1` can omit the CA. These connections use `REQUIRED`, which encrypts traffic without authenticating the server. Supply the CA to enable identity checks locally too. A MySQL instance with TLS disabled will fail to connect. Use a single host, optional numeric port, and a database name containing letters, digits, or underscores. JDBC URL parameters, embedded credentials, IPv6 literals, and multi-host URLs are rejected. Protect CA files from unauthorized changes and restart the application after CA rotation.
 
 ## Employment status and access permissions
 

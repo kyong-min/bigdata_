@@ -35,7 +35,12 @@ public final class DatabaseCheck {
 
     public static String describe(SQLException failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof javax.net.ssl.SSLException
+                    || cause instanceof java.security.cert.CertificateException)
+                return "DB TLS 연결 실패. 서버 인증서, 접속 호스트명과 CA를 확인하세요.";
             if (!(cause instanceof SQLException sql)) continue;
+            if ("CFG03".equals(sql.getSQLState())) return "DB 주소는 jdbc:mysql://호스트:포트/DB 형식만 허용합니다.";
+            if ("CFG04".equals(sql.getSQLState())) return "EMPLOYEE_DB_CA에 유효한 DB CA 인증서 절대 경로를 지정하세요.";
             switch (sql.getErrorCode()) {
                 case 1045: return "DB 계정 인증 실패 (1045)";
                 case 1044, 1142, 1143: return "DB 접근 또는 테이블 권한 부족 (" + sql.getErrorCode() + ")";

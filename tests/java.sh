@@ -11,6 +11,6 @@ mkdir "$BACKUP_DIR"
 openssl rand 32 > "$BACKUP_KEY"
 openssl rand 32 > "$FACE_KEY_FILE"
 "$JDK/javac" --release 21 -cp 'output/app:lib/*' -d "$tmp/classes" tests/java/*/*.java
-for test in server.ChallengesTest client.CapturePaceTest server.MatcherResponseTest face.FaceTest ops.OpsTest face.Vision "$@"; do
+for test in util.MySqlTlsTest server.ChallengesTest client.CapturePaceTest server.MatcherResponseTest face.FaceTest ops.OpsTest face.Vision "$@"; do
     "$JDK/java" --enable-native-access=ALL-UNNAMED -cp "$tmp/classes:output/app:lib/*" "$test"
 done

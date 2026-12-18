@@ -9,6 +9,7 @@ import com.google.gson.*;
 import face.*;
 
 import util.AuthInput;
+import util.MySqlTls;
 
 import java.nio.*;
 import java.nio.file.*;
@@ -61,24 +62,10 @@ final class Registry implements AutoCloseable {
         props.setProperty("password", password);
         props.setProperty("connectTimeout", "5000");
         props.setProperty("socketTimeout", "15000");
-        Path ca = null;
-        try {
-            if (!Set.of("localhost", "127.0.0.1").contains(host)) {
-                var trust = Transport.trust("FACE_REGISTRY_CA");
-                var pass = UUID.randomUUID().toString();
-                ca = Files.createTempFile("fracs-ca-", ".p12");
-                try (var out = Files.newOutputStream(ca)) {
-                    trust.store(out, pass.toCharArray());
-                }
-                props.setProperty("sslMode", "VERIFY_IDENTITY");
-                props.setProperty("trustCertificateKeyStoreUrl", ca.toUri().toString());
-                props.setProperty("trustCertificateKeyStoreType", "PKCS12");
-                props.setProperty("trustCertificateKeyStorePassword", pass);
-            }
-            return DriverManager.getConnection(
-                    "jdbc:mysql://" + host + ":" + port + "/" + name, props);
-        } finally {
-            if (ca != null) Files.deleteIfExists(ca);
+        String url = "jdbc:mysql://" + host + ":" + port + "/" + name;
+        try (var tls = new MySqlTls()) {
+            tls.configure(url, env.get("FACE_REGISTRY_CA"), props);
+            return DriverManager.getConnection(url, props);
         }
     }
 
