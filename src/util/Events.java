@@ -13,7 +13,7 @@ import java.util.logging.*;
 /** Operational events only. Never serialize a Throwable, request, or user-provided message. */
 public final class Events {
     public enum Code {
-        LOG_FILE_UNAVAILABLE, SERVER_READY, SERVER_START, STARTUP_OK, DB_READY, DB_CHECK, MODEL_READY, MODEL_CHECK,
+        LOG_FILE_UNAVAILABLE, PLATFORM_CHECK, SERVER_READY, SERVER_START, STARTUP_OK, DB_READY, DB_CHECK, MODEL_READY, MODEL_CHECK,
         NO_ENROLLMENTS, TLS_STORE_DELETE, RETIRED_PURGE, RETIRED_PURGED,
         AUTH_LOOKUP, AUTH_MATCH, AUTH_RECORD, AUTH_BUSY, AUTH_INTERRUPTED, AUTH_TIMING,
         CLIENT_CONNECT, CLIENT_CAPTURE, CLIENT_NATIVE, CLIENT_REQUEST, CLIENT_START, LAUNCHER,
@@ -142,6 +142,14 @@ public final class Events {
                 .allMatch(s -> s.matches("RESTART|HEALTHY|certificate_days<=[0-9]{1,2}|" + issue)))
             data.addProperty("status", status);
         emit(data, healthy ? Level.INFO : Level.WARNING, null, null);
+    }
+
+    public static void platformCheck() {
+        var platform = RuntimePlatform.current();
+        var data = event(Code.PLATFORM_CHECK);
+        data.addProperty("platform", platform.id());
+        data.addProperty("mediaPipeBinding", platform.hasMediaPipeBinding());
+        emit(data, platform.hasMediaPipeBinding() ? Level.INFO : Level.SEVERE, null, null);
     }
 
     public static void modelCheck(int exit, Throwable failure) {

@@ -1,5 +1,7 @@
 package face;
 
+import util.RuntimePlatform;
+
 import com.sun.jna.*;
 import com.sun.jna.ptr.PointerByReference;
 
@@ -52,6 +54,7 @@ final class Landmarks implements AutoCloseable {
     }
 
     Landmarks() throws Exception {
+        RuntimePlatform.current().requireMediaPipe();
         Path lib = Path.of("lib/libmediapipe.dylib").toAbsolutePath();
         if (Native.POINTER_SIZE != 8
                 || !Filesafe.hashFile(lib, 120_000_000)

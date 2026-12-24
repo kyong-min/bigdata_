@@ -26,6 +26,14 @@ Use the included Maven Wrapper from the project root. It selects JDK 21 or later
 
 This runs `./mvnw compile`. Maven compiles `src/` to `target/classes`, copies runtime libraries to `target/dependency/`, and writes the resolved classpath to `target/runtime.classpath`. The classpath contains absolute paths. Rebuild after moving the repository or changing dependencies. Regenerate scheduled launchd jobs created with the previous classpath before switching installations. Avoid running a clean build in a live service directory.
 
+### Runtime platform detection
+
+Run `./java.sh util.RuntimePlatform` after compiling, or run `java -cp target/classes util.RuntimePlatform` with JDK 21 or later. The diagnostic needs no database, camera, or native files. It reports a normalized platform such as `macos-arm64` or `windows-x64` based on the running JVM's `os.name` and `os.arch`. Under emulation, the JVM architecture determines native library compatibility.
+
+The detector recognizes macOS, Windows, Linux, x64, x86, ARM64, and ARM32. Unrecognized values become `unknown`. Only `macos-arm64` currently has a MediaPipe binding. The `PLATFORM_CHECK` event records this decision before face inference loads native libraries. A supported binding still requires the correct files. Run `./java.sh face.Vision` to verify model loading and inference.
+
+Run `./mvnw -Dtest=RuntimePlatformTest test` to check the platform mappings without loading native libraries.
+
 ### Native library and models
 
 Compilation requires only the JDK and Maven dependencies. For inference and the full regression suite, prepare these Git-excluded assets.
@@ -40,7 +48,7 @@ Compilation requires only the JDK and Maven dependencies. For inference and the 
 ./java.sh face.Vision
 ```
 
-The test phase checks [runtime file hashes](dependencies.sha256) and runs nine isolated Java checks through JUnit 5. Review the Surefire reports in `target/surefire-reports/`. Update the manifest after independently verifying any dependency or model upgrade. The application JAR in `target/` excludes dependencies, native assets, and test classes. Use `./java.sh` to launch from the repository root.
+The test phase checks [runtime file hashes](dependencies.sha256) and runs platform detection tests and nine isolated Java checks through JUnit 5. Review the Surefire reports in `target/surefire-reports/`. Update the manifest after independently verifying any dependency or model upgrade. The application JAR in `target/` excludes dependencies, native assets, and test classes. Use `./java.sh` to launch from the repository root.
 
 - `./mvnw test` runs the regression suite. Once the wrapper, plugins, and dependencies are cached, use `./mvnw -o clean verify` for an offline build.
 - `bash tests/java.sh face.Benchmark` runs the suite followed by an optional benchmark. The public dataset is separate.

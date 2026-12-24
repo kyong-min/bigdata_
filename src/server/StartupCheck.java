@@ -3,6 +3,7 @@ package server;
 import util.Events;
 import util.Events.Code;
 
+import util.RuntimePlatform;
 import util.DBUtil;
 import util.DatabaseCheck;
 
@@ -30,6 +31,9 @@ final class StartupCheck {
     }
 
     private static String checkMatcher() {
+        Events.platformCheck();
+        if (!RuntimePlatform.current().hasMediaPipeBinding())
+            return "지원되지 않는 MediaPipe 실행 환경 " + RuntimePlatform.current().id();
         Process process = null;
         try {
             process = util.JavaProcess.matcher("--check").start();

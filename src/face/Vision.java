@@ -1,5 +1,7 @@
 package face;
 
+import util.RuntimePlatform;
+
 import util.Events;
 import util.Events.Code;
 
@@ -24,6 +26,7 @@ public final class Vision implements AutoCloseable {
     }
 
     public Vision() throws Exception {
+        RuntimePlatform.current().requireMediaPipe();
         nu.pattern.OpenCV.loadLocally();
         var yunet =
                 new MatOfByte(
@@ -296,6 +299,7 @@ public final class Vision implements AutoCloseable {
     }
 
     private static void runCommand(String[] args) throws Exception {
+        Events.platformCheck();
         try (var engine = new Vision()) {
             engine.check();
             System.out.println("AI ready");
