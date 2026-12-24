@@ -11,3 +11,4 @@ __pycache__/
 /fracs/*.onnx
 /lib/*.dylib
 /target/
+/native/

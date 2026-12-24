@@ -27,7 +27,7 @@ public final class Vision implements AutoCloseable {
 
     public Vision() throws Exception {
         RuntimePlatform.current().requireMediaPipe();
-        nu.pattern.OpenCV.loadLocally();
+        NativeLibraries.loadOpenCv();
         var yunet =
                 new MatOfByte(
                         model(

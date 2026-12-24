@@ -22,8 +22,7 @@ GRANT SELECT ON auth_lockout_test.employee_access_history TO 'policy_test'@'127.
 GRANT EXECUTE ON PROCEDURE auth_lockout_test.manage_employee_access TO 'policy_test'@'127.0.0.1';
 SQL
 export FACE_KEY_FILE="$tmp/local"
-mkdir "$tmp/station/lib"
-cp lib/libmediapipe.dylib "$tmp/station/lib/"
+stage_native_libraries "$tmp/station"
 cp fracs/*.onnx fracs/face_landmarker.task "$tmp/station/fracs/"
 cd "$tmp/station"
 run_java server.LockoutPersistenceTest

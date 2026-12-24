@@ -32,8 +32,8 @@ final class StartupCheck {
 
     private static String checkMatcher() {
         Events.platformCheck();
-        if (!RuntimePlatform.current().hasMediaPipeBinding())
-            return "지원되지 않는 MediaPipe 실행 환경 " + RuntimePlatform.current().id();
+        if (!RuntimePlatform.current().hasVisionBindings())
+            return "지원되지 않는 OpenCV 또는 MediaPipe 실행 환경 " + RuntimePlatform.current().id();
         Process process = null;
         try {
             process = util.JavaProcess.matcher("--check").start();

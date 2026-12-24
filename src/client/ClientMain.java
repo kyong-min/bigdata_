@@ -9,6 +9,7 @@ import org.opencv.core.MatOfByte;
 import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.videoio.VideoCapture;
 import util.AuthInput;
+import face.NativeLibraries;
 
 import javax.swing.*;
 import java.io.ByteArrayOutputStream;
@@ -83,7 +84,7 @@ public class ClientMain {
         String token;
         byte[] image;
         try {
-            nu.pattern.OpenCV.loadLocally();
+            NativeLibraries.loadOpenCv();
             token = authService.beginChallenge(employeeId);
             if (token == null || !token.matches("[a-f0-9-]{36}:N([EMS]N){4}")) {
                 showMessage("인증을 시작할 수 없습니다. 잠시 후 다시 시도하세요.");

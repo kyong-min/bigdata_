@@ -41,7 +41,21 @@ public record RuntimePlatform(Os os, Cpu cpu) {
 
     /** This describes the pinned MediaPipe ABI, not the presence of the local files. */
     public boolean hasMediaPipeBinding() {
-        return os == Os.MACOS && cpu == Cpu.ARM64;
+        return MediaPipeBundle.forPlatform(this) != null;
+    }
+
+    /** OpenPnP OpenCV 4.9.0-0 jar contents. */
+    public boolean hasOpenCvBinding() {
+        return switch (os) {
+            case MACOS -> cpu == Cpu.ARM64 || cpu == Cpu.X64;
+            case WINDOWS -> cpu == Cpu.X64 || cpu == Cpu.X86;
+            case LINUX -> cpu == Cpu.X64 || cpu == Cpu.ARM64 || cpu == Cpu.ARM32;
+            default -> false;
+        };
+    }
+
+    public boolean hasVisionBindings() {
+        return hasMediaPipeBinding() && hasOpenCvBinding();
     }
 
     public void requireMediaPipe() {
@@ -52,6 +66,7 @@ public record RuntimePlatform(Os os, Cpu cpu) {
     public static void main(String[] args) {
         var platform = current();
         System.out.println("platform=" + platform.id());
+        System.out.println("opencvBinding=" + (platform.hasOpenCvBinding() ? "supported" : "unsupported"));
         System.out.println("mediapipeBinding=" + (platform.hasMediaPipeBinding() ? "supported" : "unsupported"));
     }
 }

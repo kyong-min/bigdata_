@@ -30,15 +30,24 @@ This runs `./mvnw compile`. Maven compiles `src/` to `target/classes`, copies ru
 
 Run `./java.sh util.RuntimePlatform` after compiling, or run `java -cp target/classes util.RuntimePlatform` with JDK 21 or later. The diagnostic needs no database, camera, or native files. It reports a normalized platform such as `macos-arm64` or `windows-x64` based on the running JVM's `os.name` and `os.arch`. Under emulation, the JVM architecture determines native library compatibility.
 
-The detector recognizes macOS, Windows, Linux, x64, x86, ARM64, and ARM32. Unrecognized values become `unknown`. Only `macos-arm64` currently has a MediaPipe binding. The `PLATFORM_CHECK` event records this decision before face inference loads native libraries. A supported binding still requires the correct files. Run `./java.sh face.Vision` to verify model loading and inference.
-
-Run `./mvnw -Dtest=RuntimePlatformTest test` to check the platform mappings without loading native libraries.
+The detector recognizes macOS, Windows, Linux, x64, x86, ARM64, and ARM32. Unrecognized values become `unknown`. The `PLATFORM_CHECK` event reports OpenCV and MediaPipe mappings separately. These flags describe known binaries. They do not check file installation or OS prerequisites.
 
 ### Native library and models
 
-Compilation requires only the JDK and Maven dependencies. For inference and the full regression suite, prepare these Git-excluded assets.
+OpenCV selects the native resource bundled with OpenPnP OpenCV 4.9.0-0. MediaPipe uses the directory matching the running JVM. The [binary pins](src/util/MediaPipeBundle.java) are specific to [MediaPipe 1.4.0 wheels](https://pypi.org/project/mediapipe/1.4.0/#files). Extract the listed files from `mediapipe/tasks/c/` in the matching wheel. Only the current platform's files are needed. The binaries are excluded from Git. Keep the directories and libraries writable only by trusted deployment administrators.
 
-- Open the MediaPipe 1.4.0 macOS arm64 wheel as a ZIP archive and extract `mediapipe/tasks/c/libmediapipe.dylib` to `lib/libmediapipe.dylib`. [Landmarks.java](src/face/Landmarks.java) accepts only the pinned binary hash because C structure layouts can change. Revalidate the native ABI and application behavior before changing versions or platforms.
+| JVM platform | Wheel platform | Destination under the project root | Verification on this project |
+|---|---|---|---|
+| macOS ARM64 | `macosx_11_0_arm64` | `native/macos-arm64/libmediapipe.dylib` | Model inference and integration tests on Apple Silicon |
+| Windows x64 | `win_amd64` | `native/windows-x64/` with `libmediapipe.dll` and `dxcompiler.dll` | Selection and hashes only |
+| Windows ARM64 | `win_arm64` | `native/windows-arm64/` with both DLLs | MediaPipe files only. This OpenCV JAR lacks Windows ARM64 |
+| Linux x64 | `manylinux_2_28_x86_64` | `native/linux-x64/libmediapipe.so` | Selection and hash only |
+| Linux ARM64 | `manylinux_2_28_aarch64` | `native/linux-arm64/libmediapipe.so` | Selection and hash only |
+
+Intel macOS and 32-bit JVMs have no pinned MediaPipe bundle. On Apple Silicon only, the old `lib/libmediapipe.dylib` path works when the platform directory is absent. A missing or modified file inside an existing platform directory stops loading. The loader never tries another platform. Revalidate the native ABI before changing binary pins. File selection alone does not port macOS-specific account checks, file permissions, test harnesses, or scheduled jobs to Windows or Linux.
+
+Run `./java.sh face.NativeLibraries --path` to verify the selected bundle and print its absolute library path. Run `./java.sh face.Vision` to check live model loading and inference. On Windows with JDK 21 and Maven, use `mvn clean compile` and `java -cp "target/classes;target/dependency/*" face.Vision` from the project root for the native smoke test. Windows execution has not been verified.
+
 - Place [YuNet](https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx), [SFace](https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx), and [face_landmarker.task](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) in `fracs/`.
 
 ### Tests and packaging
@@ -48,7 +57,7 @@ Compilation requires only the JDK and Maven dependencies. For inference and the 
 ./java.sh face.Vision
 ```
 
-The test phase checks [runtime file hashes](dependencies.sha256) and runs platform detection tests and nine isolated Java checks through JUnit 5. Review the Surefire reports in `target/surefire-reports/`. Update the manifest after independently verifying any dependency or model upgrade. The application JAR in `target/` excludes dependencies, native assets, and test classes. Use `./java.sh` to launch from the repository root.
+The test phase checks [shared runtime file hashes](dependencies.sha256) and the selected MediaPipe bundle, then runs platform detection and library selection tests and nine isolated Java checks through JUnit 5. Review the Surefire reports in `target/surefire-reports/`. Update the manifest after independently verifying any dependency or model upgrade. The application JAR in `target/` excludes dependencies, native assets, and test classes. Use `./java.sh` to launch from the repository root.
 
 - `./mvnw test` runs the regression suite. Once the wrapper, plugins, and dependencies are cached, use `./mvnw -o clean verify` for an offline build.
 - `bash tests/java.sh face.Benchmark` runs the suite followed by an optional benchmark. The public dataset is separate.

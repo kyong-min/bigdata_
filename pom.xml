@@ -111,9 +111,9 @@
             <configuration>
               <skip>${skipTests}</skip>
               <target>
-                <exec executable="shasum" failonerror="true">
-                  <arg line="-a 256 -c dependencies.sha256"/>
-                </exec>
+                <java classname="face.VerifyAssets" fork="true" failonerror="true">
+                  <classpath refid="maven.test.classpath"/>
+                </java>
               </target>
             </configuration>
           </execution>

@@ -1,14 +1,11 @@
 package face;
 
-import util.RuntimePlatform;
-
 import com.sun.jna.*;
 import com.sun.jna.ptr.PointerByReference;
 
 import org.opencv.core.Mat;
 import org.opencv.imgproc.Imgproc;
 
-import java.nio.file.*;
 import java.util.*;
 
 final class Landmarks implements AutoCloseable {
@@ -42,6 +39,8 @@ final class Landmarks implements AutoCloseable {
         void MpErrorFree(Pointer error);
     }
 
+    // Keep the preloaded dependency reachable for the lifetime of the detector.
+    private final NativeLibrary dxCompiler;
     private final Api api;
     private final Pointer handle;
     private final PointerByReference error = new PointerByReference();
@@ -54,13 +53,14 @@ final class Landmarks implements AutoCloseable {
     }
 
     Landmarks() throws Exception {
-        RuntimePlatform.current().requireMediaPipe();
-        Path lib = Path.of("lib/libmediapipe.dylib").toAbsolutePath();
-        if (Native.POINTER_SIZE != 8
-                || !Filesafe.hashFile(lib, 120_000_000)
-                        .equals("59c8a27a3509a0cb788c17adc39fe5774a85f477536770cba67922980e5cff0a"))
-            throw new SecurityException("Unsupported MediaPipe ABI");
-        api = Native.load(lib.toString(), Api.class);
+        var files = NativeLibraries.verified();
+        if (Native.POINTER_SIZE != 8) throw new SecurityException("Unsupported MediaPipe ABI");
+        // Use the selected DLL directory and System32, never a working-directory PATH entry.
+        Map<String, ?> flags = files.dxCompiler() == null ? Map.of()
+                : Map.of(Library.OPTION_OPEN_FLAGS, 0x100 | 0x800);
+        dxCompiler = files.dxCompiler() == null ? null
+                : NativeLibrary.getInstance(files.dxCompiler().toString(), flags);
+        api = Native.load(files.library().toString(), Api.class, flags);
         byte[] model =
                 Vision.model(
                         "face_landmarker.task",

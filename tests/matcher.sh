@@ -7,8 +7,8 @@ root=$PWD
 . tests/classpath.sh
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-mkdir -p "$tmp/station/fracs" "$tmp/station/lib"
-cp lib/libmediapipe.dylib "$tmp/station/lib/"
+mkdir -p "$tmp/station/fracs"
+stage_native_libraries "$tmp/station"
 cp fracs/*.onnx fracs/face_landmarker.task "$tmp/station/fracs/"
 export FACE_KEY_FILE="$tmp/key"
 openssl rand 32 > "$FACE_KEY_FILE"
