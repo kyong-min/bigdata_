@@ -1,5 +1,7 @@
 package face;
 
+import util.PrivateFiles;
+
 import util.Events;
 import util.Events.Code;
 
@@ -97,6 +99,7 @@ public final class Matcher {
             boolean empty = true;
             if (Files.exists(Filesafe.DATA))
                 try (var files = Files.newDirectoryStream(Filesafe.DATA, "*.face")) {
+                    PrivateFiles.checkWindows(Filesafe.DATA);
                     for (var file : files) {
                         String name = file.getFileName().toString();
                         vision.reference(Filesafe.decrypt(name.substring(0, name.length() - 5)));

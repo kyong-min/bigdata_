@@ -1,12 +1,13 @@
 package registration;
 
+import util.PrivateFiles;
+
 import util.Events;
 import util.Events.Code;
 
 import face.*;
 
 import java.nio.file.*;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.security.*;
 import java.util.*;
 
@@ -25,14 +26,10 @@ public final class Maintenance {
         try (var files = Files.newDirectoryStream(Filesafe.DATA, "*.face")) {
             if (files.iterator().hasNext()) throw new SecurityException("Restore original key");
         }
-        Files.createDirectories(
-                key.getParent(),
-                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+        PrivateFiles.directories(key.getParent());
         if (key.getParent().toRealPath().startsWith(Filesafe.ROOT.getParent().toRealPath()))
             throw new SecurityException();
-        Files.createFile(
-                key,
-                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+        PrivateFiles.createFile(key);
         Files.write(key, Filesafe.random(32), StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
     }
 
@@ -69,6 +66,7 @@ public final class Maintenance {
                 String name = path.getFileName().toString(),
                         emp = name.substring(0, name.lastIndexOf('.'));
                 Path target = Filesafe.photo(emp);
+                PrivateFiles.checkWindows(path);
                 byte[] jpeg = migrate ? Filesafe.read(path, Filesafe.LIMIT) : Filesafe.decrypt(emp);
                 if (Files.exists(target) && !MessageDigest.isEqual(jpeg, Filesafe.decrypt(emp)))
                     throw new SecurityException();
@@ -123,7 +121,7 @@ public final class Maintenance {
 
     private static void runCommand(String[] args) throws Exception {
         Transport.requireAdmin();
-        Files.createDirectories(Filesafe.DATA);
+        PrivateFiles.directories(Filesafe.DATA);
         try (var channel = Enroll.lockFile();
                 var lock = channel.tryLock()) {
             if (lock == null || args.length == 0) throw new IllegalArgumentException();

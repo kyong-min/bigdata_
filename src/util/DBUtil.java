@@ -7,7 +7,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.LinkOption;
-import java.nio.file.attribute.PosixFileAttributeView;
 import java.sql.Connection;
 import java.sql.SQLException;
 
@@ -38,11 +37,9 @@ public final class DBUtil implements AutoCloseable {
             var path = Path.of(file);
             if (!path.isAbsolute() || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
                     || Files.size(path) > 4096) throw new IOException();
-            if (Files.getFileAttributeView(path, PosixFileAttributeView.class) != null
-                    && Files.getPosixFilePermissions(path).stream()
-                    .anyMatch(p -> !p.name().startsWith("OWNER_"))) throw new IOException();
+            PrivateFiles.check(path);
             return Files.readString(path).replaceFirst("\\r?\\n\\z", "");
-        } catch (IOException | IllegalArgumentException error) {
+        } catch (IOException | IllegalArgumentException | UnsupportedOperationException error) {
             throw new SQLException("Invalid secret file", "CFG02");
         }
     }

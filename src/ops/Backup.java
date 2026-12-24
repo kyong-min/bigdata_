@@ -1,5 +1,7 @@
 package ops;
 
+import util.PrivateFiles;
+
 import static face.Filesafe.env;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -92,6 +94,7 @@ public final class Backup {
     }
 
     void verify(Path path, OutputStream out) throws Exception {
+        PrivateFiles.checkWindows(path);
         try (var in = new DataInputStream(Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS))) {
             byte[] header = in.readNBytes(57), prefix = Arrays.copyOf(header, 41);
             if (header.length != 57
@@ -170,7 +173,7 @@ public final class Backup {
                         + DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmssSSSSSS'Z'")
                                 .format(OffsetDateTime.now(ZoneOffset.UTC))
                         + ".enc";
-        Path tmp = Files.createTempFile(folder, ".backup", ".tmp");
+        Path tmp = PrivateFiles.temporary(folder, ".backup", ".tmp");
         try {
             deadline.check();
             deadline.execute(launcher.start(cmd), proc -> {
@@ -286,12 +289,7 @@ public final class Backup {
             System.out.print(LaunchJobs.plist(job));
             return;
         }
-        try (var channel =
-                        FileChannel.open(
-                                folder.resolve(".backup.lock"),
-                                StandardOpenOption.CREATE,
-                                StandardOpenOption.WRITE,
-                                LinkOption.NOFOLLOW_LINKS);
+        try (var channel = PrivateFiles.lockFile(folder.resolve(".backup.lock"));
                 var lock = channel.tryLock()) {
             if (lock == null) throw new IOException("Backup busy");
             if (args[0].equals("backup")) {

@@ -1,5 +1,7 @@
 package registration;
 
+import util.PrivateFiles;
+
 import util.Events;
 import util.Events.Code;
 
@@ -225,11 +227,7 @@ public final class Enroll {
 
     static FileChannel lockFile() throws IOException {
         if (Files.isSymbolicLink(Filesafe.DATA)) throw new IOException();
-        return FileChannel.open(
-                Filesafe.DATA.resolve(".enrollment.lock"),
-                StandardOpenOption.CREATE,
-                StandardOpenOption.WRITE,
-                LinkOption.NOFOLLOW_LINKS);
+        return PrivateFiles.lockFile(Filesafe.DATA.resolve(".enrollment.lock"));
     }
 
     public static void main(String[] args) {
@@ -243,7 +241,7 @@ public final class Enroll {
         Filesafe.key(Filesafe.localKey());
         if (Files.exists(Filesafe.photo(id), LinkOption.NOFOLLOW_LINKS))
             throw new IOException("기존 등록 사번");
-        Files.createDirectories(Filesafe.DATA);
+        PrivateFiles.directories(Filesafe.DATA);
         try (var engine = new Vision()) {
             var start = call("start", id.getBytes(UTF_8), "");
             String[] employee = JSON.fromJson(start.get("employee"), String[].class);

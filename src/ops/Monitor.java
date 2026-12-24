@@ -1,5 +1,7 @@
 package ops;
 
+import util.PrivateFiles;
+
 import util.Events;
 import util.Events.Code;
 
@@ -162,6 +164,7 @@ public final class Monitor {
         State state = new State(List.of(), null, 0, false);
         if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
             try {
+                PrivateFiles.checkWindows(file);
                 State saved = JSON.fromJson(Files.readString(file), State.class);
                 if (saved != null && saved.issues != null) state = saved;
             } catch (com.google.gson.JsonParseException e) {
@@ -170,7 +173,7 @@ public final class Monitor {
         }
         while (true) {
             state = observe(inspect(), state, alert, Instant.now().getEpochSecond());
-            Path tmp = Files.createTempFile(dir, "status-", ".tmp");
+            Path tmp = PrivateFiles.temporary(dir, "status-", ".tmp");
             Files.writeString(tmp, JSON.toJson(state));
             Files.move(
                     tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);

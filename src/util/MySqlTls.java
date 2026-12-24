@@ -2,7 +2,6 @@ package util;
 
 import java.io.IOException;
 import java.nio.file.*;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.security.KeyStore;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
@@ -46,8 +45,7 @@ public final class MySqlTls implements AutoCloseable {
             }
             if (trust.size() == 0) throw new IOException("Empty CA");
             String password = UUID.randomUUID().toString();
-            store = Files.createTempFile("fracs-db-", ".p12",
-                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+            store = PrivateFiles.temporary(Path.of(System.getProperty("java.io.tmpdir")), "fracs-db-", ".p12");
             try (var out = Files.newOutputStream(store, LinkOption.NOFOLLOW_LINKS)) {
                 trust.store(out, password.toCharArray());
             }

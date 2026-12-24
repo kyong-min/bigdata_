@@ -1,12 +1,13 @@
 package face;
 
+import util.PrivateFiles;
+
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import util.AuthInput;
 
 import java.io.*;
 import java.nio.file.*;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.security.*;
 import java.util.*;
 
@@ -39,13 +40,11 @@ public final class Filesafe {
     }
 
     public static Path privatePath(Path file) throws IOException {
-        if (!file.isAbsolute()
-                || Files.isSymbolicLink(file)
-                || file.toRealPath().startsWith(ROOT.getParent().toRealPath())
-                || Files.getPosixFilePermissions(file).stream()
-                        .anyMatch(p -> !p.name().startsWith("OWNER_")))
-            throw new IOException("Unsafe private path");
-        return file.toRealPath();
+        if (!file.isAbsolute() || Files.isSymbolicLink(file)) throw new IOException("Unsafe private path");
+        PrivateFiles.check(file);
+        Path real = file.toRealPath();
+        if (real.startsWith(ROOT.getParent().toRealPath())) throw new IOException("Unsafe private path");
+        return real;
     }
 
     private static InputStream open(Path file) throws IOException {
@@ -120,11 +119,13 @@ public final class Filesafe {
     }
 
     public static byte[] decrypt(String id) throws Exception {
+        PrivateFiles.checkWindows(DATA);
         return decrypt(photo(id), id);
     }
 
     static byte[] decrypt(Path path, String id) throws Exception {
         if (!AuthInput.isValidEmployeeId(id)) throw new IllegalArgumentException();
+        PrivateFiles.checkWindows(path);
         byte[] blob = read(path, LIMIT + 35);
         if (!Arrays.equals(Arrays.copyOf(blob, 7), MAGIC)) throw new IOException("Unknown format");
         return crypt(
@@ -143,13 +144,8 @@ public final class Filesafe {
         if (Files.exists(target, LinkOption.NOFOLLOW_LINKS) || jpeg.length > LIMIT)
             throw new IOException("Existing or invalid photo");
         byte[] blob = crypt(true, key(localKey()), ("FRACS01" + id).getBytes(UTF_8), jpeg);
-        Path stage =
-                Files.createTempFile(
-                        DATA,
-                        ".enroll",
-                        ".tmp",
-                        PosixFilePermissions.asFileAttribute(
-                                PosixFilePermissions.fromString("rw-------")));
+        PrivateFiles.checkWindows(DATA);
+        Path stage = PrivateFiles.temporary(DATA, ".enroll", ".tmp");
         try {
             try (var out = new FileOutputStream(stage.toFile())) {
                 out.write(MAGIC);

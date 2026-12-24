@@ -1,5 +1,7 @@
 package server;
 
+import util.PrivateFiles;
+
 import util.Events;
 import util.Events.Code;
 
@@ -31,6 +33,7 @@ final class RetiredFaces implements AutoCloseable {
         if (Files.notExists(folder, LinkOption.NOFOLLOW_LINKS)) return 0;
         if (Files.isSymbolicLink(folder.getParent()) || !Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS))
             throw new IOException("Unsafe dataset path");
+        PrivateFiles.checkWindows(folder);
         var retired = new HashSet<String>();
         try (var c = db.getConnection(); var s = c.prepareStatement("""
                 SELECT e.emp_id FROM employinfo e JOIN employee_access p ON e.emp_id=p.emp_id

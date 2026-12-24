@@ -44,7 +44,7 @@ OpenCV selects the native resource bundled with OpenPnP OpenCV 4.9.0-0. MediaPip
 | Linux x64 | `manylinux_2_28_x86_64` | `native/linux-x64/libmediapipe.so` | Selection and hash only |
 | Linux ARM64 | `manylinux_2_28_aarch64` | `native/linux-arm64/libmediapipe.so` | Selection and hash only |
 
-Intel macOS and 32-bit JVMs have no pinned MediaPipe bundle. On Apple Silicon only, the old `lib/libmediapipe.dylib` path works when the platform directory is absent. A missing or modified file inside an existing platform directory stops loading. The loader never tries another platform. Revalidate the native ABI before changing binary pins. File selection alone does not port macOS-specific account checks, file permissions, test harnesses, or scheduled jobs to Windows or Linux.
+Intel macOS and 32-bit JVMs have no pinned MediaPipe bundle. On Apple Silicon only, the old `lib/libmediapipe.dylib` path works when the platform directory is absent. A missing or modified file inside an existing platform directory stops loading. The loader never tries another platform. Revalidate the native ABI before changing binary pins. File selection alone does not port macOS-specific enrollment account checks, shell test harnesses, or scheduled jobs to Windows or Linux.
 
 Run `./java.sh face.NativeLibraries --path` to verify the selected bundle and print its absolute library path. Run `./java.sh face.Vision` to check live model loading and inference. On Windows with JDK 21 and Maven, use `mvn clean compile` and `java -cp "target/classes;target/dependency/*" face.Vision` from the project root for the native smoke test. Windows execution has not been verified.
 
@@ -108,6 +108,22 @@ Run the enrollment service and station under separate accounts in separate envir
    | `EMPLOYEE_DB_USER` | Defaults to `project_user` |
    | `EMPLOYEE_DB_URL` | Defaults to `jdbc:mysql://localhost:3306/employee_access_db`. JDBC connect and socket timeouts default to 5 seconds. |
    | `EMPLOYEE_DB_CA` | Absolute path to a PEM file of trusted MySQL CA certificates. Required for remote employee and administrator connections. |
+
+### Windows private file permissions
+
+The [private file policy](src/util/PrivateFiles.java) checks Windows access control lists (ACLs) for secrets, encrypted enrollment files, private data directories, and backups. New private files and directories use a protected DACL for the running account's SID. Directories pass the private rule to child files and directories. Explicit access for other principals, including groups, missing ACLs, wrong owners, and reparse points cause rejection. Use a local NTFS volume and a separate private directory for each service account. Keep parent directories under trusted control. A Windows administrator may still take ownership.
+
+Use JDK 21+ and Maven on Windows. Run these PowerShell commands as the account that will use the directory. The check reports an error on existing unsafe paths without changing their permissions. Provision secrets into the private directory without copying an old file's ACL, then validate each file.
+
+```powershell
+mvn.cmd clean compile
+$private = Join-Path $env:LOCALAPPDATA 'FRACS-Private'
+$cp = 'target/classes;target/dependency/*'
+java.exe -cp $cp util.PrivateFiles --init-dir $private
+java.exe -cp $cp util.PrivateFiles --check $private
+```
+
+Run `./tests/windows-acl.ps1` in PowerShell for an isolated NTFS check. The script creates a disposable directory and synthetic file, verifies protected inheritance, and expects rejection after granting Everyone read access. It needs no MySQL instance or AI models. This check is separate from the full Windows application port. The existing POSIX policy uses 0600 for new private files and 0700 for new directories.
 
 ### MySQL transport security
 
