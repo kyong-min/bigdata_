@@ -50,6 +50,17 @@ Run `./java.sh face.NativeLibraries --path` to verify the selected bundle and pr
 
 - Place [YuNet](https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx), [SFace](https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx), and [face_landmarker.task](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) in `fracs/`.
 
+### SHA-256 integrity checks
+
+The [OpenCV pins](src/util/OpenCvBundle.java) cover the seven uncompressed native resources in the OpenPnP JAR. The application checks the JVM-specific resource before the first OpenCV load. The [MediaPipe pins](src/util/MediaPipeBundle.java) cover five native libraries and the two Windows DX compiler DLLs. A missing file or digest mismatch stops the check. Keep the application, pin definitions, and native files protected against unauthorized writes.
+
+```sh
+./java.sh face.NativeLibraries
+./java.sh face.NativeLibraries --verify-all
+```
+
+The first command checks the current platform. Use the second on a staging machine with all five MediaPipe bundles installed. It checks all 14 pinned files without executing foreign binaries and exits nonzero on the first failure. A digest match confirms file contents only. Test actual loading and inference on each target OS separately. For upgrades, verify the upstream package independently and review the new digests and ABI before changing pins.
+
 ### Tests and packaging
 
 ```sh

@@ -55,14 +55,18 @@ public final class Filesafe {
     }
 
     static String hashFile(Path file, long limit) throws IOException, GeneralSecurityException {
+        try (var input = open(file)) {
+            return hashStream(input, limit);
+        }
+    }
+
+    static String hashStream(InputStream input, long limit) throws IOException, GeneralSecurityException {
         var digest = MessageDigest.getInstance("SHA-256");
         byte[] buffer = new byte[64 * 1024];
-        try (var input = open(file)) {
-            for (int n; (n = input.read(buffer)) != -1; ) {
-                limit -= n;
-                if (limit < 0) throw new IOException("File too large");
-                digest.update(buffer, 0, n);
-            }
+        for (int n; (n = input.read(buffer)) != -1; ) {
+            limit -= n;
+            if (limit < 0) throw new IOException("File too large");
+            digest.update(buffer, 0, n);
         }
         return HexFormat.of().formatHex(digest.digest());
     }

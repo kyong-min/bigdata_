@@ -2,6 +2,9 @@ package face;
 
 import static org.junit.jupiter.api.Assertions.*;
 import java.io.IOException;
+import java.io.ByteArrayInputStream;
+import util.OpenCvBundle;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import java.nio.file.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -60,5 +63,52 @@ class NativeLibrariesTest {
         Files.createSymbolicLink(root.resolve("native"), root);
         assertThrows(IOException.class,
                 () -> NativeLibraries.select(root, new RuntimePlatform(Os.LINUX, Cpu.X64)));
+    }
+
+    @Test void checksEveryBundledOpenCvResource() throws Exception {
+        int checked = 0;
+        for (Os os : Os.values()) for (Cpu cpu : Cpu.values()) {
+            var platform = new RuntimePlatform(os, cpu);
+            if (!platform.hasOpenCvBinding()) continue;
+            NativeLibraries.verifyOpenCv(platform);
+            checked++;
+        }
+        assertEquals(7, checked);
+    }
+
+    @Test void rejectsMissingOrChangedOpenCvResource() {
+        var bundle = OpenCvBundle.forPlatform(RuntimePlatform.current());
+        assertThrows(IOException.class, () -> NativeLibraries.checkOpenCvBytes(bundle, null));
+        assertThrows(SecurityException.class, () -> NativeLibraries.checkOpenCvBytes(bundle,
+                new ByteArrayInputStream(new byte[]{1, 2, 3})));
+    }
+
+    @Test void wrongArchitectureCannotSubstituteForWindowsX64() throws Exception {
+        var arm = Path.of("native/windows-arm64/libmediapipe.dll");
+        assumeTrue(Files.isRegularFile(arm));
+        var dir = Files.createDirectories(root.resolve("native/windows-x64"));
+        Files.copy(arm, dir.resolve("libmediapipe.dll"));
+        assertThrows(SecurityException.class, () -> NativeLibraries.verify(root,
+                new RuntimePlatform(Os.WINDOWS, Cpu.X64)));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"X64", "ARM64"})
+    void rejectsSingleByteTamperingOfWindowsDependency(Cpu cpu) throws Exception {
+        var platform = new RuntimePlatform(Os.WINDOWS, cpu);
+        var source = NativeLibraries.select(Path.of(""), platform);
+        assumeTrue(Files.isRegularFile(source.library()) && Files.isRegularFile(source.dxCompiler()));
+        var copy = NativeLibraries.select(root, platform);
+        Files.createDirectories(copy.library().getParent());
+        Files.copy(source.library(), copy.library());
+        assertThrows(IOException.class, () -> NativeLibraries.verify(root, platform));
+        Files.copy(source.dxCompiler(), copy.dxCompiler());
+        NativeLibraries.verify(root, platform);
+        try (var file = new java.io.RandomAccessFile(copy.dxCompiler().toFile(), "rw")) {
+            int first = file.readUnsignedByte();
+            file.seek(0);
+            file.writeByte(first ^ 1);
+        }
+        assertThrows(SecurityException.class, () -> NativeLibraries.verify(root, platform));
     }
 }

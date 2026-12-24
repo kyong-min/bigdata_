@@ -46,12 +46,7 @@ public record RuntimePlatform(Os os, Cpu cpu) {
 
     /** OpenPnP OpenCV 4.9.0-0 jar contents. */
     public boolean hasOpenCvBinding() {
-        return switch (os) {
-            case MACOS -> cpu == Cpu.ARM64 || cpu == Cpu.X64;
-            case WINDOWS -> cpu == Cpu.X64 || cpu == Cpu.X86;
-            case LINUX -> cpu == Cpu.X64 || cpu == Cpu.ARM64 || cpu == Cpu.ARM32;
-            default -> false;
-        };
+        return OpenCvBundle.forPlatform(this) != null;
     }
 
     public boolean hasVisionBindings() {

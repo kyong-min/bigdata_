@@ -2,6 +2,8 @@ package face;
 
 import util.Events;
 import util.MediaPipeBundle;
+import util.OpenCvBundle;
+import java.io.InputStream;
 import util.RuntimePlatform;
 import java.io.IOException;
 import java.nio.file.*;
@@ -13,10 +15,37 @@ public final class NativeLibraries {
 
     record Fileset(Path library, Path dxCompiler) {}
 
-    public static void loadOpenCv() {
+    private static boolean openCvLoaded;
+
+    public static synchronized void loadOpenCv() {
+        if (openCvLoaded) return;
         if (!RuntimePlatform.current().hasOpenCvBinding())
             throw new UnsatisfiedLinkError("Unsupported OpenCV JVM platform");
+        try {
+            verifyOpenCv(RuntimePlatform.current());
+        } catch (IOException | GeneralSecurityException | SecurityException failure) {
+            var error = new UnsatisfiedLinkError("OpenCV integrity check failed");
+            error.initCause(failure);
+            throw error;
+        }
         nu.pattern.OpenCV.loadLocally();
+        openCvLoaded = true;
+    }
+
+    static void verifyOpenCv(RuntimePlatform platform) throws IOException, GeneralSecurityException {
+        var bundle = OpenCvBundle.forPlatform(platform);
+        if (bundle == null) throw new UnsupportedOperationException(platform.id());
+        // Resolve through the same class and class loader as OpenCV.loadLocally().
+        try (var input = nu.pattern.OpenCV.class.getResourceAsStream(bundle.resource())) {
+            checkOpenCvBytes(bundle, input);
+        }
+    }
+
+    static void checkOpenCvBytes(OpenCvBundle bundle, InputStream input)
+            throws IOException, GeneralSecurityException {
+        if (input == null) throw new IOException("Missing OpenCV resource");
+        if (!bundle.sha256().equals(Filesafe.hashStream(input, 128_000_000)))
+            throw new SecurityException("OpenCV digest mismatch");
     }
 
     static Fileset select(Path root, RuntimePlatform platform) throws IOException {
@@ -54,14 +83,42 @@ public final class NativeLibraries {
         Events.cli(Events.Code.NATIVE_CHECK, () -> check(args));
     }
 
+    private static void audit(RuntimePlatform platform) throws Exception {
+        String component = "OpenCV";
+        try {
+            if (platform.hasOpenCvBinding()) {
+                verifyOpenCv(platform);
+                System.out.println(platform.id() + " OpenCV SHA-256 OK");
+            }
+            if (platform.hasMediaPipeBinding()) {
+                component = "MediaPipe";
+                var files = verify(Path.of(""), platform);
+                System.out.println(platform.id() + " " + files.library().getFileName() + " SHA-256 OK");
+                if (files.dxCompiler() != null)
+                    System.out.println(platform.id() + " dxcompiler.dll SHA-256 OK");
+            }
+        } catch (Exception failure) {
+            System.err.println(platform.id() + " " + component + " bundle verification failed");
+            throw failure;
+        }
+    }
+
     private static void check(String[] args) throws Exception {
-        var platform = RuntimePlatform.current();
-        if (!platform.hasVisionBindings()) throw new UnsupportedOperationException(platform.id());
-        var selected = verified();
-        if (args.length == 1 && args[0].equals("--path")) {
-            System.out.println(selected.library());
+        if (args.length == 1 && args[0].equals("--verify-all")) {
+            for (var os : RuntimePlatform.Os.values())
+                for (var cpu : RuntimePlatform.Cpu.values())
+                    audit(new RuntimePlatform(os, cpu));
             return;
         }
-        System.out.println(platform.id() + " " + selected.library().getFileName() + " OK");
+        var platform = RuntimePlatform.current();
+        if (!platform.hasVisionBindings()) throw new UnsupportedOperationException(platform.id());
+        if (args.length == 0) {
+            audit(platform);
+        } else if (args.length == 1 && args[0].equals("--path")) {
+            verifyOpenCv(platform);
+            System.out.println(verified().library());
+        } else {
+            throw new IllegalArgumentException();
+        }
     }
 }

@@ -17,7 +17,7 @@ public final class MatcherBenchmark {
     private static final String ID = "Bench01", POSES = "NENMNSNEN";
 
     private static byte[] packet(String zip) throws Exception {
-        nu.pattern.OpenCV.loadLocally();
+        face.NativeLibraries.loadOpenCv();
         try (var data = new ZipFile(zip)) {
             Mat face = Vision.decode(data.getInputStream(data.getEntry("s1/1.pgm")).readAllBytes());
             var jpeg = new MatOfByte();
