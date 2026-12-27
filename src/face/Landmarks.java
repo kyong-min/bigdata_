@@ -84,6 +84,12 @@ final class Landmarks implements AutoCloseable {
 
     record Face(float[] x, float[] y, Map<String, Float> scores) {}
 
+    private int detected;
+
+    String faceHint() {
+        return detected > 1 ? "다른 분은 화면 밖으로 이동해 주세요" : "얼굴 전체가 보이도록 카메라를 바라보세요";
+    }
+
     Face detect(Mat frame) {
         var rgb = new Mat();
         try (var result = new Memory(48)) {
@@ -104,7 +110,8 @@ final class Landmarks implements AutoCloseable {
                         api.MpFaceLandmarkerDetectImage(
                                 handle, image.getValue(), null, result, error));
                 try {
-                    if (result.getInt(8) != 1 || result.getInt(24) != 1) return null;
+                    detected = result.getInt(8);
+                    if (detected != 1 || result.getInt(24) != 1) return null;
                     var landmarks = result.getPointer(0);
                     var categories = result.getPointer(16);
                     int n = landmarks.getInt(8), count = categories.getInt(8);

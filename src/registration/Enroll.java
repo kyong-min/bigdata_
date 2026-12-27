@@ -46,7 +46,7 @@ public final class Enroll {
     }
 
     private static byte[] capture(Vision engine, String poses, String id) throws Exception {
-        if (!poses.matches("N([ESM]N){4}")) throw new SecurityException();
+        poses = Motion.steps(poses);
         var cancelled = new AtomicBoolean();
         var label = ui(() -> new JLabel("", SwingConstants.CENTER));
         var hint = ui(JLabel::new);
@@ -82,7 +82,7 @@ public final class Enroll {
                 ready = System.nanoTime() + 1_000_000_000L;
         String advise = "";
         try {
-            for (int i = 0; i < 9; ) {
+            for (int i = 0; i < poses.length(); ) {
                 if (cancelled.get() || System.nanoTime() >= deadline)
                     throw new CancellationException();
                 if (!camera.read(raw) || raw.empty()) throw new IOException("Camera failure");
@@ -91,13 +91,8 @@ public final class Enroll {
                 char pose = poses.charAt(i);
                 String text =
                         (i + 1)
-                                + " / 9   "
-                                + switch (pose) {
-                                    case 'E' -> "두 눈을 감고 소리가 나면 뜨세요";
-                                    case 'M' -> "입을 벌리세요";
-                                    case 'S' -> "입을 다물고 웃으세요";
-                                    default -> "눈을 뜨고 무표정으로 정면을 보세요";
-                                }
+                                + " / " + poses.length() + "   "
+                                + CaptureGuide.instruction(pose)
                                 + "    "
                                 + advise;
                 Imgcodecs.imencode(".jpg", frame, preview);
@@ -111,7 +106,7 @@ public final class Enroll {
                 if (System.nanoTime() < ready) continue;
                 advise = sequence.accept(frame, pose);
                 if (advise != null) {
-                    if (advise.equals("동일인 확인 실패") || advise.equals("반복 영상 감지"))
+                    if (Vision.Sequence.terminal(advise))
                         throw new SecurityException();
                     continue;
                 }
@@ -123,7 +118,7 @@ public final class Enroll {
                 frame.get(0, 0, data);
                 out.write(data);
                 java.awt.Toolkit.getDefaultToolkit().beep();
-                ready = System.nanoTime() + 650_000_000L;
+                ready = System.nanoTime() + (pose == 'N' ? 0L : 650_000_000L);
                 advise = "";
             }
             if (cancelled.get() || System.nanoTime() >= deadline) throw new CancellationException();
@@ -182,7 +177,7 @@ public final class Enroll {
             String other = r.get("employee").getAsString();
             if (!review(
                     id,
-                    jpeg,
+                    Templates.portrait(jpeg),
                     other,
                     r.get("branch").getAsString(),
                     r.get("score").getAsDouble(),
@@ -249,7 +244,7 @@ public final class Enroll {
             byte[] frames = capture(engine, start.get("poses").getAsString(), id);
             var result = call("review", frames, start.get("token").getAsString());
             byte[] jpeg = Base64.getDecoder().decode(result.get("jpeg").getAsString());
-            if (!ui(() -> EnrollmentReview.show(employee, jpeg))) throw new CancellationException();
+            if (!ui(() -> EnrollmentReview.show(employee, Templates.portrait(jpeg)))) throw new CancellationException();
             publish(id, result, jpeg);
             ui(
                     () -> {

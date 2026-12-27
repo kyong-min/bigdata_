@@ -161,11 +161,33 @@ final class Registry implements AutoCloseable {
     }
 
     List<Match> compare(float[] v) throws Exception {
+        return compare(Templates.single(v));
+    }
+
+    // Stream one encrypted profile at a time, retaining only the validated vectors.
+    Map<String, Templates> profiles() throws Exception {
+        var profiles = new TreeMap<String, Templates>();
+        try (var query = db.createStatement(ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY)) {
+            query.setFetchSize(Integer.MIN_VALUE);
+            try (var r = query.executeQuery("SELECT emp_id,enrollment_id,encrypted_photo FROM face_registry")) {
+                while (r.next()) {
+                    String emp = r.getString(1);
+                    var row = rows.get(emp);
+                    if (row == null || !row.uid.equals(r.getString(2))) throw new SecurityException();
+                    var data = crypt(emp, row.branch, row.uid, "photo", r.getBytes(3), false);
+                    profiles.put(emp, Templates.read(data, vector(emp)));
+                }
+            }
+        }
+        if (!profiles.keySet().equals(rows.keySet())) throw new SecurityException();
+        return profiles;
+    }
+
+    List<Match> compare(Templates candidate) throws Exception {
         var matches = new ArrayList<Match>();
-        for (String emp : rows.keySet()) {
-            float[] ref = vector(emp);
-            double score = Vision.dot(v, ref) / Math.sqrt(Vision.dot(v, v) * Vision.dot(ref, ref));
-            if (!Double.isFinite(score)) throw new SecurityException();
+        for (var entry : profiles().entrySet()) {
+            String emp = entry.getKey();
+            double score = candidate.duplicateScore(entry.getValue());
             if (score >= Vision.REVIEW)
                 matches.add(new Match(emp, rows.get(emp).branch, Math.min(1, score)));
         }

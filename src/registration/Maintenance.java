@@ -48,7 +48,7 @@ public final class Maintenance {
                         throw new SecurityException();
                     continue;
                 }
-                vision.reference(jpeg);
+                vision.templates(jpeg);
                 Filesafe.publish(
                         emp,
                         jpeg,
@@ -71,7 +71,7 @@ public final class Maintenance {
                 byte[] jpeg = migrate ? Filesafe.read(path, Filesafe.LIMIT) : Filesafe.decrypt(emp);
                 if (Files.exists(target) && !MessageDigest.isEqual(jpeg, Filesafe.decrypt(emp)))
                     throw new SecurityException();
-                var v = vision.reference(jpeg);
+                var v = migrate ? Templates.single(vision.reference(jpeg)) : vision.templates(jpeg);
                 try (var db = open()) {
                     if (db.rows.containsKey(emp)) {
                         if (!db.rows.get(emp).branch().equals(db.branch)
@@ -86,11 +86,11 @@ public final class Maintenance {
                                     || match.score() >= Vision.MATCH
                                     || !Enroll.review(
                                             emp,
-                                            jpeg,
+                                            Templates.portrait(jpeg),
                                             match.candidate(),
                                             match.site(),
                                             match.score(),
-                                            db.photo(match.candidate()),
+                                            Templates.portrait(db.photo(match.candidate())),
                                             ++i,
                                             matches.size()))
                                 throw new SecurityException("Duplicate review required");
@@ -100,7 +100,7 @@ public final class Maintenance {
                                 migrate
                                         ? Filesafe.read(path, Filesafe.LIMIT)
                                         : Filesafe.decrypt(emp))) throw new SecurityException();
-                        db.commit(info, jpeg, v, matches, false);
+                        db.commit(info, jpeg, v.primary(), matches, false);
                     }
                 }
                 if (migrate && !Files.exists(target))
@@ -129,11 +129,12 @@ public final class Maintenance {
             if (args[0].equals("init-key")) init();
             else if (args[0].equals("audit")) {
                 try (var db = open()) {
-                    var previous = new TreeMap<String, float[]>();
-                    for (String id : db.rows.keySet()) {
-                        float[] v = db.vector(id);
+                    var previous = new TreeMap<String, Templates>();
+                    for (var entry : db.profiles().entrySet()) {
+                        String id = entry.getKey();
+                        var v = entry.getValue();
                         for (var old : previous.entrySet()) {
-                            double score = Vision.dot(v, old.getValue());
+                            double score = v.duplicateScore(old.getValue());
                             if (score >= Vision.REVIEW)
                                 System.out.printf("%s %s %.4f%n", id, old.getKey(), score);
                         }

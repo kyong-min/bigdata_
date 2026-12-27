@@ -101,9 +101,9 @@ final class AuthServiceImpl implements AuthService {
                 : ObjectInputFilter.Status.REJECTED;
     }
 
-    private static boolean validSequence(byte[] packet) {
+    static boolean validSequence(byte[] packet) {
         var bytes = java.nio.ByteBuffer.wrap(packet);
-        for (int i = 0; i < FRAMES; i++) {
+        for (int i = 0; i < SAMPLES; i++) {
             if (bytes.remaining() < 4) return false;
             int size = bytes.getInt();
             if (size <= 0 || size > bytes.remaining()) return false;

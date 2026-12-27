@@ -28,7 +28,7 @@ public final class MatcherBenchmark {
                 Filesafe.publish(ID, bytes, () -> {});
                 var packet = new ByteArrayOutputStream();
                 var out = new DataOutputStream(packet);
-                for (int i = 0; i < 9; i++) {
+                for (int i = 0; i < interface_.AuthService.SAMPLES; i++) {
                     out.writeInt(bytes.length);
                     out.write(bytes);
                 }

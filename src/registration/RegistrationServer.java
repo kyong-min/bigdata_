@@ -26,7 +26,7 @@ import java.util.concurrent.*;
 import java.util.concurrent.locks.ReentrantLock;
 
 public final class RegistrationServer {
-    private static final int MAX_PACKET = 4 + 9 * 720 * 720 * 3;
+    private static final int MAX_PACKET = 4 + interface_.AuthService.SAMPLES * 720 * 720 * 3;
     private static final SecureRandom RNG = new SecureRandom();
     private static final String INSTANCE = token().substring(0, 16);
 
@@ -89,14 +89,15 @@ public final class RegistrationServer {
 
     private byte[] verify(String poses, byte[] packet) {
         if (packet.length < 4) throw new Denied(422);
+        poses = Motion.steps(poses);
         var input = ByteBuffer.wrap(packet);
         int h = input.getShort(), w = input.getShort();
-        if (Math.min(h, w) < 120 || Math.max(h, w) > 720 || input.remaining() != 9 * h * w * 3)
+        if (Math.min(h, w) < 120 || Math.max(h, w) > 720 || input.remaining() != poses.length() * h * w * 3)
             throw new Denied(422);
         var sequence = engine.new Sequence(null);
         Mat frame = new Mat(h, w, CvType.CV_8UC3);
         try {
-            for (int i = 0; i < 9; i++) {
+            for (int i = 0; i < poses.length(); i++) {
                 frame.put(0, 0, packet, 4 + i * h * w * 3, h * w * 3);
                 if (sequence.accept(frame, poses.charAt(i)) != null) throw new Denied(422);
             }
@@ -147,7 +148,7 @@ public final class RegistrationServer {
                 return Map.of("token", token, "employee", info, "poses", poses.toString());
             }
             if (!info.equals(ticket.employee)) throw new Denied(409);
-            float[] v = engine.reference(jpeg);
+            var v = engine.templates(jpeg);
             var matches = db.compare(v);
             if (matches.size() > 8
                     || !matches.isEmpty() && matches.getFirst().score() >= Vision.MATCH)
@@ -164,7 +165,7 @@ public final class RegistrationServer {
                                     "score",
                                     m.score(),
                                     "photo",
-                                    encoded(db.photo(m.candidate()))));
+                                    encoded(Templates.portrait(db.photo(m.candidate())))));
                 String token =
                         issue(
                                 new Ticket(
@@ -193,7 +194,7 @@ public final class RegistrationServer {
                         || !Filesafe.hash(db.photo(local.getKey()))
                                 .equals(local.getValue().getAsString())) throw new Denied(409);
             }
-            db.commit(info, jpeg, v, matches, true);
+            db.commit(info, jpeg, v.primary(), matches, true);
             return Map.of("saved", true);
         }
     }

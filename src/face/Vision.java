@@ -17,6 +17,7 @@ public final class Vision implements AutoCloseable {
     private final FaceDetectorYN detector;
     private final FaceRecognizerSF recognizer;
     private final Landmarks landmarks;
+    private final AntiSpoof antiSpoof;
 
     static byte[] model(String name, String hash) throws Exception {
         byte[] data = Filesafe.read(Filesafe.ROOT.resolve(name), 50_000_000);
@@ -48,6 +49,7 @@ public final class Vision implements AutoCloseable {
             yunet.release();
             empty.release();
         }
+        antiSpoof = new AntiSpoof();
         landmarks = new Landmarks();
     }
 
@@ -83,7 +85,9 @@ public final class Vision implements AutoCloseable {
         }
     }
 
-    private float[] vector(Mat frame, Landmarks.Face points) {
+    record Observation(float[] vector, double live) {}
+
+    Observation observe(Mat frame, Landmarks.Face points, boolean checkLive) {
         Mat image = new Mat(), faces = new Mat(), aligned = new Mat();
         try {
             int w = frame.cols(), h = frame.rows();
@@ -105,7 +109,7 @@ public final class Vision implements AutoCloseable {
             Core.flip(aligned, aligned, 1);
             float[] second = embedding(aligned);
             for (int i = 0; i < 128; i++) first[i] += second[i];
-            return unit(first);
+            return new Observation(unit(first), checkLive ? antiSpoof.score(image, box) : Double.NaN);
         } finally {
             image.release();
             faces.release();
@@ -125,7 +129,8 @@ public final class Vision implements AutoCloseable {
     public float[] candidate(byte[] jpeg) {
         Mat photo = decode(jpeg);
         try {
-            return photo.empty() ? null : vector(photo, null);
+            var result = photo.empty() ? null : observe(photo, null, false);
+            return result == null ? null : result.vector();
         } finally {
             photo.release();
         }
@@ -137,6 +142,10 @@ public final class Vision implements AutoCloseable {
         return v;
     }
 
+    public Templates templates(byte[] data) {
+        return Templates.read(data, reference(Templates.portrait(data)));
+    }
+
     static boolean pose(char pose, Map<String, Float> scores) {
         float left = scores.getOrDefault("eyeBlinkLeft", -1f),
                 right = scores.getOrDefault("eyeBlinkRight", -1f);
@@ -144,9 +153,12 @@ public final class Vision implements AutoCloseable {
                 l = scores.getOrDefault("mouthSmileLeft", -1f),
                 r = scores.getOrDefault("mouthSmileRight", -1f);
         for (float v : new float[] {left, right, jaw, l, r}) if (!(v >= 0 && v <= 1)) return false;
+        if (pose == 'e') return Math.min(left, right) >= .31 && Math.max(left, right) <= .55 && jaw < .2;
         if (pose == 'E') return Math.min(left, right) >= .6 && jaw < .2;
         if (Math.max(left, right) > .3) return false;
         return switch (pose) {
+            case 'm' -> jaw >= .20 && jaw <= .35;
+            case 's' -> Math.min(l, r) >= .30 && Math.max(l, r) <= .46 && jaw < .2;
             case 'M' -> jaw >= .4;
             case 'S' -> Math.min(l, r) >= .5 && jaw < .2;
             case 'N' -> jaw < .2 && Math.max(l, r) < .35;
@@ -169,7 +181,7 @@ public final class Vision implements AutoCloseable {
         }
     }
 
-    private static Rect bounds(Landmarks.Face f) {
+    static Rect bounds(Landmarks.Face f) {
         float x = Float.MAX_VALUE, y = x, right = 0, bottom = 0;
         for (int i = 0; i < f.x().length; i++) {
             x = Math.min(x, f.x()[i]);
@@ -180,31 +192,33 @@ public final class Vision implements AutoCloseable {
         return new Rect((int) x, (int) y, (int) right - (int) x, (int) bottom - (int) y);
     }
 
-    private static String quality(Mat gray, Landmarks.Face f, Rect b) {
+    static String quality(Mat gray, Landmarks.Face f, Rect b) {
         if (b.x < 4
                 || b.y < 4
                 || b.x + b.width >= gray.cols() - 4
                 || b.y + b.height >= gray.rows() - 4) return "얼굴 전체를 화면 중앙에 맞춰주세요";
-        if (Math.min(b.width, b.height) < 120) return "가까이 이동하세요";
+        if (Math.min(b.width, b.height) < 120) return "얼굴이 작게 보여요. 카메라에 조금 더 가까이 오세요";
         float[] x = f.x(), y = f.y();
         double span = Math.abs(x[263] - x[33]), dy = y[1] - (y[33] + y[263]) / 2;
         if (span < 50
                 || Math.abs(y[263] - y[33]) > .18 * span
                 || Math.abs(x[1] - (x[33] + x[263]) / 2) > .23 * span
                 || dy <= .12 * span
-                || dy >= .8 * span) return "정면을 보세요";
+                || dy >= .8 * span) return "고개를 바로 세우고 카메라 정면을 보세요";
         Mat crop = gray.submat(b), mask = new Mat(), small = new Mat(), lap = new Mat();
         var mean = new MatOfDouble();
         var std = new MatOfDouble();
         try {
             double level = Core.mean(crop).val[0];
             Core.inRange(crop, new Scalar(10), new Scalar(245), mask);
-            if (level < 55 || level > 205 || Core.countNonZero(mask) < crop.total() * .82)
-                return "조명을 조절하세요";
+            if (level < 55) return "얼굴이 어두워요. 앞쪽 조명을 밝혀주세요";
+            if (level > 205) return "얼굴이 너무 밝아요. 직접 닿는 빛을 줄여주세요";
+            if (Core.countNonZero(mask) < crop.total() * .82)
+                return "빛과 그림자가 강해요. 창문이나 강한 조명을 피하세요";
             Imgproc.resize(crop, small, new Size(160, 160));
             Imgproc.Laplacian(small, lap, CvType.CV_64F);
             Core.meanStdDev(lap, mean, std);
-            return Math.pow(std.toArray()[0], 2) < 35 ? "초점을 맞춰주세요" : null;
+            return Math.pow(std.toArray()[0], 2) < 35 ? "화면이 흐려요. 잠시 멈추고 렌즈를 확인하세요" : null;
         } finally {
             crop.release();
             mask.release();
@@ -215,43 +229,62 @@ public final class Vision implements AutoCloseable {
         }
     }
 
+    Landmarks.Face detect(Mat frame) {
+        if (frame.empty() || Math.max(frame.cols(), frame.rows()) > 720) return null;
+        return landmarks.detect(frame);
+    }
+
     public final class Sequence {
         private final List<float[]> signatures = new ArrayList<>();
         private final boolean enroll;
-        private float[] reference;
+        private Templates reference;
+        private float[] middle, last;
         private byte[] jpeg;
         private Size size;
+        private Motion.Sample previous;
+        private final AntiSpoof.Gate gate = new AntiSpoof.Gate();
 
-        public Sequence(float[] reference) {
+        public Sequence(Templates reference) {
             enroll = reference == null;
             this.reference = reference;
         }
 
+        public static boolean terminal(String hint) {
+            return AntiSpoof.REJECT.equals(hint) || "동일인 확인 실패".equals(hint) || "반복 영상 감지".equals(hint);
+        }
+
         public byte[] portrait() {
-            if (signatures.size() != 9 || jpeg == null) throw new IllegalStateException();
-            return jpeg;
+            if (signatures.size() != interface_.AuthService.SAMPLES || jpeg == null) throw new IllegalStateException();
+            return Templates.triple(reference.primary(), middle, last).encode(jpeg);
         }
 
         public String accept(Mat frame, char expected) {
+            return accept(frame, expected, detect(frame));
+        }
+
+        String accept(Mat frame, char expected, Landmarks.Face points) {
             if (frame.empty()
                     || Math.max(frame.cols(), frame.rows()) > 720
-                    || signatures.size() >= 9
+                    || signatures.size() >= interface_.AuthService.SAMPLES
                     || size != null && !size.equals(frame.size())) return "화면 크기 오류";
-            var points = landmarks.detect(frame);
-            if (points == null || !pose(expected, points.scores()))
-                return "한 명만 화면에 들어와 표정을 따라 하세요";
+            if (points == null) return landmarks.faceHint();
+            if (!enroll && !pose(expected, points.scores())) return "요청한 표정을 따라 해주세요";
             Mat gray = new Mat();
             try {
                 Imgproc.cvtColor(frame, gray, Imgproc.COLOR_BGR2GRAY);
                 Rect box = bounds(points);
                 if (enroll) {
-                    String hint = quality(gray, points, box);
+                    String hint = CaptureGuide.feedback(gray, points, expected);
                     if (hint != null) return hint;
                 }
+                var motion = Motion.Sample.from(expected, points);
+                String problem = motion.check(previous);
+                if (problem != null) return problem;
                 float[] sig = signature(gray);
                 for (var old : signatures) if (dot(sig, old) > .9999) return "반복 영상 감지";
-                var v = vector(frame, points);
-                if (v == null) return "얼굴을 확인하세요";
+                var observation = observe(frame, points, true);
+                if (observation == null) return "얼굴을 확인하세요";
+                var v = observation.vector();
                 if (reference == null) {
                     int x = Math.max(0, box.x - 12), y = Math.max(0, box.y - 12);
                     var crop =
@@ -265,14 +298,21 @@ public final class Vision implements AutoCloseable {
                         if (!Imgcodecs.imencode(".jpg", crop, bytes))
                             throw new IllegalStateException();
                         jpeg = bytes.toArray();
-                        reference = reference(jpeg);
+                        reference = Templates.single(reference(jpeg));
                     } finally {
                         crop.release();
                         bytes.release();
                     }
                 }
-                if (!(dot(reference, v) > MATCH)) return "동일인 확인 실패";
+                if (!reference.matches(v)) return "동일인 확인 실패";
+                if (enroll && signatures.size() == 6) middle = v;
+                if (enroll && signatures.size() == 12) {
+                    if (!(dot(middle, v) > MATCH)) return "동일인 확인 실패";
+                    last = v;
+                }
+                if (!gate.accept(observation.live())) return AntiSpoof.REJECT;
                 size = frame.size();
+                previous = motion;
                 signatures.add(sig);
                 return null;
             } finally {
@@ -285,7 +325,7 @@ public final class Vision implements AutoCloseable {
         Mat blank = Mat.zeros(320, 320, CvType.CV_8UC3),
                 aligned = Mat.zeros(112, 112, CvType.CV_8UC3);
         try {
-            vector(blank, null);
+            observe(blank, null, false);
             embedding(aligned);
             landmarks.detect(blank);
         } finally {

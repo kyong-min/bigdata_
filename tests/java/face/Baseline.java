@@ -84,18 +84,18 @@ public final class Baseline {
         var fixtures = new TreeMap<String, String>();
         for (String name : List.of("att_faces.zip", "pilot/yale.zip", "pilot/avatar.mp4"))
             fixtures.put(name, Filesafe.hash(Filesafe.read(Path.of("output", name), 20_000_000)));
-        var path = Path.of("verification/baseline.json");
+        var path = Path.of("verification/motion-baseline.json");
         Report base = JSON.fromJson(Files.readString(path), Report.class);
         if (!fixtures.equals(base.fixtures)) throw new IllegalStateException("Fixture mismatch");
         var run = new Baseline();
         Benchmark.run(run);
         Conditions.run(run);
-        var report = new Report(1, Vision.MATCH, fixtures, run.comparisons, run.attacks,
+        var report = new Report(2, Vision.MATCH, fixtures, run.comparisons, run.attacks,
                 run.eer(), 360 - run.millis.size(),
                 Map.of("p50", run.percentile(50), "p95", run.percentile(95)),
                 System.getProperty("java.version"), System.getProperty("os.name"),
                 System.getProperty("os.arch"), Core.VERSION,
-                List.of("employee_accuracy", "live_nine_frame_success", "APCER", "BPCER", "door_latency"));
+                List.of("employee_accuracy", "live_thirteen_frame_success", "APCER", "BPCER", "door_latency"));
         Files.writeString(Path.of("target/auth-evaluation.json"), JSON.toJson(report) + "\n");
         var errors = regressions(base, report);
         if (!errors.isEmpty()) throw new AssertionError("Regression " + errors);

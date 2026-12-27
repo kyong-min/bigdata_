@@ -29,29 +29,29 @@ public final class Matcher {
             throws Exception {
         var input = new DataInputStream(new ByteArrayInputStream(packet));
         if (!AuthInput.isValidEmployeeId(id) || !poses.matches("N([EMS]N){4}")) return false;
-        float[] reference;
+        Templates reference;
         try {
-            reference = vision.reference(Filesafe.decrypt(id));
+            reference = vision.templates(Filesafe.decrypt(id));
         } catch (Exception failure) {
             throw new ReferenceFailure(failure);
         }
         var sequence = vision.new Sequence(reference);
         int remaining = AuthService.MAX_IMAGE_BYTES;
-        for (char pose : poses.toCharArray()) {
+        String steps = Motion.steps(poses);
+        var images = new byte[steps.length()][];
+        for (int i = 0; i < images.length; i++) {
+            if (input.available() < 4) return false;
             int n = input.readInt();
-            if (n < 3 || n > remaining - 4) return false;
+            if (n < 3 || n > remaining - 4 || n > input.available()) return false;
             remaining -= n + 4;
             var jpeg = input.readNBytes(n);
             if (jpeg.length != n || jpeg[0] != -1 || jpeg[1] != (byte) 0xd8 || jpeg[2] != -1)
                 return false;
-            var frame = Vision.decode(jpeg);
-            try {
-                if (sequence.accept(frame, pose) != null) return false;
-            } finally {
-                frame.release();
-            }
+            images[i] = jpeg;
         }
-        return input.read() == -1;
+        if (input.read() != -1) return false;
+        return FramePipeline.run(vision, images,
+                (index, frame, face) -> sequence.accept(frame, steps.charAt(index), face) == null);
     }
 
     private static void serve() throws Exception {
@@ -102,7 +102,7 @@ public final class Matcher {
                     PrivateFiles.checkWindows(Filesafe.DATA);
                     for (var file : files) {
                         String name = file.getFileName().toString();
-                        vision.reference(Filesafe.decrypt(name.substring(0, name.length() - 5)));
+                        vision.templates(Filesafe.decrypt(name.substring(0, name.length() - 5)));
                         empty = false;
                     }
                 } catch (Exception e) {

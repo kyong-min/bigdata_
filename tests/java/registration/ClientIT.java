@@ -56,7 +56,7 @@ public final class ClientIT {
         call("review", ticket, "bad", 422);
         call("review", ticket, "bad", 403);
         if (args[0].equals("live")) {
-            byte[] frames = new byte[4 + 9 * 240 * 320 * 3];
+            byte[] frames = new byte[4 + interface_.AuthService.SAMPLES * 240 * 320 * 3];
             java.nio.ByteBuffer.wrap(frames).putShort((short) 240).putShort((short) 320);
             check(Transport.call("review", token, start(), frames).statusCode() == 422);
             return;
@@ -66,6 +66,7 @@ public final class ClientIT {
         call("commit", fail.get("token").getAsString(), "{\"local\":{},\"badge\":false}", 409);
         var result = call("review", start(), "fixture", 200);
         byte[] jpeg = Base64.getDecoder().decode(result.get("jpeg").getAsString());
+        check(Templates.portrait(jpeg).length + 1032 == jpeg.length);
         Enroll.publish("F", result, jpeg);
         check(Arrays.equals(jpeg, Filesafe.decrypt("F")));
         call("commit", result.get("token").getAsString(), "{}", 403);

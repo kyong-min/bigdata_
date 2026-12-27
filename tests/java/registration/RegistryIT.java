@@ -156,8 +156,15 @@ public final class RegistryIT {
             try (var db = new Registry(account)) {
                 for (int i = 6; i < 40; i++) {
                     var candidate = photo(i, 1);
-                    if (db.compare(vision.reference(candidate)).isEmpty()) {
-                        fresh = candidate;
+                    Templates templates;
+                    try {
+                        templates = Templates.triple(vision.reference(candidate),
+                                vision.reference(photo(i, 2)), vision.reference(photo(i, 3)));
+                    } catch (IllegalArgumentException inconsistent) {
+                        continue;
+                    }
+                    if (db.compare(templates).isEmpty()) {
+                        fresh = templates.encode(candidate);
                         break;
                     }
                 }

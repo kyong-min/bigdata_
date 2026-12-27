@@ -9,7 +9,7 @@ import javax.imageio.ImageIO;
 
 /** Optional public-data lighting, eyewear and replay smoke tests. */
 public final class Conditions {
-    private static byte[] image(ZipFile zip, int id, String kind) throws Exception {
+    static byte[] image(ZipFile zip, int id, String kind) throws Exception {
         boolean expose = kind.equals("dark") || kind.equals("bright");
         String name =
                 String.format(
@@ -40,8 +40,10 @@ public final class Conditions {
     }
 
     static boolean pass(Vision v, float[] ref, String poses, List<byte[]> frames) {
-        var seq = v.new Sequence(ref);
-        for (int i = 0; i < 9; i++) {
+        var seq = v.new Sequence(Templates.single(ref));
+        poses = Motion.steps(poses);
+        if (frames.size() != poses.length()) throw new IllegalArgumentException();
+        for (int i = 0; i < poses.length(); i++) {
             Mat frame = Vision.decode(frames.get(i));
             try {
                 if (seq.accept(frame, poses.charAt(i)) != null) return false;
@@ -67,11 +69,23 @@ public final class Conditions {
                         v,
                         refs[i],
                         "NENMNSNEN",
-                        Collections.nCopies(9, image(zip, i + 1, "happy")))) repeated++;
+                        Collections.nCopies(13, image(zip, i + 1, "happy")))) repeated++;
                 List<byte[]> frames = new ArrayList<>();
                 for (String k :
                         "noglasses sleepy sad surprised leftlight happy rightlight wink glasses"
                                 .split(" ")) frames.add(image(zip, i + 1, k));
+                // Try simulated transitions between still images as well as the original poses.
+                for (int j = 7; j >= 1; j -= 2) {
+                    Mat a = Vision.decode(frames.get(j - 1));
+                    Mat b = Vision.decode(frames.get(j));
+                    try {
+                        Core.addWeighted(a, .5, b, .5, 0, a);
+                        frames.add(j, Benchmark.jpeg(a));
+                    } finally {
+                        a.release();
+                        b.release();
+                    }
+                }
                 if (pass(v, refs[i], "NENMNSNEN", frames)) mixed++;
             }
             run.attacks.put("repeated", new Baseline.Attack(15, repeated));
@@ -134,9 +148,9 @@ public final class Conditions {
                 frame.release();
                 if (clip.isAlive()) clip.destroyForcibly();
             }
-            if (video.size() < 10) throw new IllegalStateException("Video decoding unavailable");
+            if (video.size() < 14) throw new IllegalStateException("Video decoding unavailable");
             List<byte[]> samples = new ArrayList<>();
-            for (int i = 0; i < 9; i++) samples.add(video.get(1 + (video.size() - 2) * i / 8));
+            for (int i = 0; i < 13; i++) samples.add(video.get(1 + (video.size() - 2) * i / 12));
             float[] ref = v.reference(video.getFirst());
             int accepted = 0;
             for (int i = 0; i < 81; i++) {

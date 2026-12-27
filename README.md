@@ -50,6 +50,8 @@ Run `./java.sh face.NativeLibraries --path` to verify the selected bundle and pr
 
 - Place [YuNet](https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx), [SFace](https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx), and [face_landmarker.task](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) in `fracs/`.
 
+- Download [MiniFASNet V2 ONNX at the pinned revision](https://huggingface.co/garciafido/minifasnet-v2-anti-spoofing-onnx/resolve/d29c87568ca9b5662da803b10f217c4db20b142b/minifasnet_v2.onnx) to `fracs/minifasnet_v2.onnx`. Model files are excluded from Git. Maven and the Java loader check the SHA-256 in [dependencies.sha256](dependencies.sha256). Include the [Apache 2.0 license](licenses/MiniFASNet-LICENSE.txt) when distributing the model.
+
 ### SHA-256 integrity checks
 
 The [OpenCV pins](src/util/OpenCvBundle.java) cover the seven uncompressed native resources in the OpenPnP JAR. The application checks the JVM-specific resource before the first OpenCV load. The [MediaPipe pins](src/util/MediaPipeBundle.java) cover five native libraries and the two Windows DX compiler DLLs. A missing file or digest mismatch stops the check. Keep the application, pin definitions, and native files protected against unauthorized writes.
@@ -253,16 +255,22 @@ The server tries the interactive password, password file, and environment variab
 ## Run the demo
 
 1. Set the working directory to the repository root and run `server.ServerMain` in Eclipse. Wait for the `SERVER_READY` event. The clients look up `AuthService` locally on port 1099. The registry and service listen on IPv4 loopback (`127.0.0.1`). Client sockets allow up to three seconds to connect and 45 seconds of inactivity while reading a response. A client timeout does not cancel an operation already running on the server.
-2. Run `client.ClientMain` or start both components with `launcher.SystemLauncher`. Enter the employee ID and press **Start capture**. Hold each expression until the beep. Standard prompts total 9 seconds (1.2 seconds for setup and each action, 0.75 seconds for each neutral return). Select **Slow capture** for 15.3 seconds. Camera startup, frame timing and server processing add to these durations. Enable sound for the eyes-closed prompt. File arguments are rejected.
+2. Run `client.ClientMain` or start both components with `launcher.SystemLauncher`. Enter the employee ID and press **Start capture**. Hold each expression until the beep. Standard minimum holds total 3.4 seconds (0.6 seconds for setup, 0.4 seconds for each peak and 0.3 seconds for each neutral return). Select **Slow capture** for 15.3 seconds. The four intermediate steps wait for a partial movement with no fixed hold. Camera startup, movement, frame timing and server processing add to these durations. Enable sound for the eyes-closed prompt. File arguments are rejected.
 3. Check `accesslog` after completing a challenge. Successful matches and rejections for registered employees are recorded as `success` and `fail`. The database supplies the timestamp. Unknown IDs return a rejection without an employee log row. Missing or unreadable enrollment images produce a service error without incrementing the employee lockout counter. Infrastructure and audit-write failures appear as errors in the client.
 
 ### Reusable matcher JVMs
 
+The webcam client requires the verified MediaPipe library and `fracs/face_landmarker.task` on the station. It shows a local preview, step count, remaining time and a cancel button. Each step waits for its minimum prompt duration and a current frame with one detected face, adequate size, frontal alignment, lighting, sharpness and the requested expression. If no beep sounds after three seconds with eyes closed, open your eyes and check the guidance. The 30-second client budget starts before requesting the 35-second challenge. Cancellation or expiry during capture discards the partial sequence without submitting it. Local checks are guidance only. The server independently verifies all 13 frames. The pilot quality limits come from enrollment and need validation on station cameras.
+
+The client displays a copy of the camera pixels. During minimum holds, the client gives feedback on the raw frame without a JPEG round trip. Once eligible, each candidate is encoded and the client checks the decoded transmission image before selecting it.
+
 The webcam client encodes JPEGs in memory. Each sequence can contain up to 5 MiB. The server starts one matcher JVM at startup and adds workers on demand, up to four. Each worker processes one request at a time. It reuses the AI models, reads the encrypted enrollment file and key again for each request, and creates a new challenge sequence. Restart the server after replacing models or native libraries.
+
+During authentication the worker decodes and extracts landmarks for at most one upcoming frame while checking the current image. The caller evaluates motion, identity, replay and presentation attack checks in order. An early rejection drains outstanding work and releases both native buffers before reuse. Run `./mvnw test-compile` and `bash tests/anti-spoof.sh --benchmark` to compare sequential and overlapped inference on the same public sample. See [measurement details](verification/README.md).
 
 The server checks the request identifier and result code on every reply. A timeout (15 seconds per exchange), broken connection, or invalid reply discards the worker and returns a service error. The server never retries a consumed challenge. Later requests can start replacement workers. Server shutdown stops all workers.
 
-Run `bash tests/matcher.sh` with the ORL archive at `output/att_faces.zip`. The test uses a temporary key and isolated enrollment directory. It compares seven one-shot JVM launches with seven requests to a warm worker using the same nine repeated frames. Both paths must reject the replay. The median measures matcher latency only. Early rejection can skip later frames, so this benchmark excludes successful full-sequence processing, camera capture, RMI, and database time.
+Run `bash tests/matcher.sh` with the ORL archive at `output/att_faces.zip`. The test uses a temporary key and isolated enrollment directory. It compares seven one-shot JVM launches with seven requests to a warm worker using the same 13 repeated frames. Both paths must reject the replay. The median measures matcher latency only. Early rejection can skip later frames, so this benchmark excludes successful full-sequence processing, camera capture, RMI, and database time.
 
 ## Persistent lockouts for existing databases
 
@@ -299,11 +307,25 @@ Without DB credentials, `test.AuthInputValidationTest` checks startup refusal on
 
 The SFace cosine threshold (> 0.50) is a pilot setting and has not been calibrated on a representative employee dataset. Expression thresholds are also uncalibrated.
 
+## Presentation attack detection
+
+Enrollment stations, the central registration API and authentication matcher workers run MiniFASNet V2 locally using OpenCV DNN. Each worker verifies the model bytes before loading them and runs a startup inference. Missing or invalid models prevent initialization. Restart workers after replacing any asset. Projected face embeddings and legacy reference images are never evaluated as live camera input.
+
+The model uses an unaligned 2.7× context crop around the YuNet face box, limited to the image boundaries. The [original preprocessing](https://github.com/minivision-ai/Silent-Face-Anti-Spoofing/blob/master/src/data_io/functional.py) and [class mapping](https://github.com/minivision-ai/Silent-Face-Anti-Spoofing/blob/master/test.py) take precedence over conflicting text in the [ONNX model card](https://huggingface.co/garciafido/minifasnet-v2-anti-spoofing-onnx). Input is 80×80 BGR float32 in the 0–255 range. The live score is softmax class 1.
+
+All 13 samples must pass. Pilot minima are 0.50 for neutral frames, 0.20 for other frames and 0.80 for the sequence mean. A failed PAD check ends the attempt. No score is returned to the client. Validate these thresholds with independent bona fide users and presentation attacks on each target camera. Keep a separate access factor. The classifier cannot establish camera provenance or guarantee deepfake rejection.
+
+On macOS, run `./mvnw test-compile` followed by `bash tests/anti-spoof.sh`. The isolated check verifies startup failures, then tests three hash-pinned upstream sample images. Missing sample images are downloaded to a temporary folder. This check does not require a database, camera or employee data.
+
 ## Active challenge limitations
 
 The server binds a random token to the employee and four random actions (close both eyes, open mouth or smile), alternating with neutral frames. Tokens expire after 35 seconds and are consumed on submission. Each frame must match the enrolled portrait and the requested pose. Missing dependencies or a bad model cause a service error. A rejected sequence counts as one failed match. Deploy the client and server with matching models. The old RMI method has been removed.
 
-This is an experimental expression check. There are only 81 possible action sequences. Frames are sampled independently and the camera source is unauthenticated. Edited sequences, replay and real-time synthesis remain possible. Keep the workstation controlled and require a separate factor. Before enabling physical access, measure genuine rejection and attack acceptance with consenting participants, different lighting, glasses, printed photos and screen replays. Test accessibility and provide a supervised alternative. Run pilots away from production locks.
+Each of the four actions requires a partial expression, a peak and a neutral return. The nine-character token suffix stays the same. For example, `NENMNSNEN` expands to `NeENmMNsSNeEN` in capture order. Lowercase letters mark partial motion. Upgrade both ends of enrollment and authentication together. Nine-image packets are rejected. The 5 MiB authentication limit is unchanged.
+
+The server recomputes landmarks, expression scores, identity and replay checks for every image. The active score must rise by at least 0.04 at each outward step and fall by at least 0.08 on return. Adjacent outer-eye distances must have a ratio between 0.75 and 1.33. Eye midpoint displacement is limited to 55% of the smaller distance. These are pilot limits. The partial stages have no fixed minimum hold. Wait for each beep before advancing.
+
+This is an experimental expression check. There are only 81 possible action sequences. The server checks sampled movement. The camera source and timing between samples remain unauthenticated. Edited sequences, replay and real-time synthesis remain possible. Keep the workstation controlled and require a separate factor. Before enabling physical access, measure genuine rejection and attack acceptance with consenting participants, different lighting, glasses, printed photos and screen replays. Test accessibility and provide a supervised alternative. Run pilots away from production locks.
 
 ## Enrollment operator permissions
 
@@ -313,8 +335,18 @@ Add only individually approved OS accounts to the dedicated `fracs-enrollers` gr
 - On Windows, create a local `fracs-enrollers` group on each station and API host. Add approved users directly on stations and the enrollment service account directly on the API host. Both the enabled token group and current direct user SID membership are required. Nested groups and built-in Administrators alone grant no access. Removal takes effect at the next check. After a grant, sign in again or restart the service. Missing groups and lookup errors block enrollment. Database administration remains separate.
 - On Windows with JDK 21+ and Maven, run `./tests/windows-enrollment.ps1 -Expected Allow` as an approved operator and repeat with `-Expected Deny` as an unauthorized user. The script checks existing permissions without changing memberships. After compilation, run `java.exe -cp "target/classes;target/dependency/*" registration.EnrollmentAccess` for a standalone check. Exit codes are 0 for approval, 3 for denial and 1 for a check failure.
 - On Unix, after a membership change, sign out and back in. When revoking access, terminate existing processes and sessions. Verify membership with `id -Gn`. If the group is missing or membership cannot be verified, the application blocks enrollment, key initialization, JPG migration, and original file deletion. The authentication server can use existing portraits without group membership.
-- Apply the [registry database upgrades and grants](DB/face_registry.md) before running `./java.sh registration.Enroll <employee-id>`. After the active employee lookup, one person must face the camera and complete the prompts within 45 seconds. Keep the entire face in frame. Follow the prompts for a neutral face, closed eyes, open mouth, and smile. Briefly close and reopen both eyes when requested. Capture happens automatically when the expression matches. Cancel or close the window to stop.
+- Apply the [registry database upgrades and grants](DB/face_registry.md) before running `./java.sh registration.Enroll <employee-id>`. After the active employee lookup, one person must face the camera and complete the prompts within 45 seconds. Keep the entire face in frame. Follow the prompts for a neutral face, closed eyes, open mouth, and smile. For the eye action, slowly half-close both eyes, then close them fully at the first beep and reopen at the second. Capture happens automatically when the expression matches. Cancel or close the window to stop.
 - The OS account identifies the operator. Group checks alone cannot prevent direct file changes. Restrict write access to deployed code and parent directories to system administrators. Give the server only the access needed to read enrollment data and delete files for former employees. New POSIX files are owner-only. For a separate server, provision a service-account-only read copy and a separate copy of the same key. Deny ordinary users access to both the key and enrollment directory.
+
+## Multiple face templates
+
+New central enrollments use neutral frames 1, 7 and 13 from the same challenge. The server validates all 13 frames and requires pairwise cosine similarity above 0.50 for the three templates. The encrypted SFT1 payload holds the first cropped JPEG and two extra 128-float embeddings. Only the portrait is displayed during review. No new SQL columns, side files or additional capture steps are required.
+
+- Legacy encrypted JPEGs retain the single-reference rule (> 0.50). No existing record is silently upgraded. Collect a new approved enrollment to obtain independent samples.
+- Each authentication frame needs at least two scores above 0.50 and a primary score above 0.40. This pilot rule can accept a primary score in (0.40, 0.50] when both additional templates agree. Validate it on representative employees before deployment. All 13 frames still need to pass pose, identity and replay checks.
+- Duplicate screening and audits use the strongest pair across both records. Registry comparisons stream and decrypt encrypted profiles to obtain the extra vectors. Measure database traffic and latency at branch scale.
+- Upgrade the API, enrollment stations, matcher and maintenance tools together before writing new records. Older readers cannot decode SFT1. Keep the pinned model and preprocessing consistent. A model change requires a compatible reader and revalidation of stored embeddings.
+- Run `bash tests/java.sh face.TemplateBenchmark` for a paired public-data comparison. See [the evaluation notes](verification/README.md) for exclusions.
 
 ## Cross-branch enrollment and approval history
 
@@ -326,7 +358,7 @@ Select an employee in the administrator GUI and open **Exception approval histor
 
 From the repository root, run `./java.sh registration.Enroll <employee-id>`. The enrollment process opens the Swing review dialogs. Routine authentication never loads other employees’ portraits.
 
-1. The camera closes once all nine frames pass expression, quality, and identity checks. Compare the first neutral portrait with the employee badge, HR record, and person present. Check sharpness and facial visibility. Select both checkboxes and proceed within 120 seconds. Canceling or closing the window discards the enrollment. Before saving, the system compares SFace embeddings in memory against the local directory and central registry.
+1. The camera closes once all 13 frames pass expression, quality, and identity checks. Compare the first neutral portrait with the employee badge, HR record, and person present. Check sharpness and facial visibility. Select both checkboxes and proceed within 120 seconds. Canceling or closing the window discards the enrollment. Before saving, the system compares SFace embeddings in memory against the local directory and central registry.
 2. An existing employee ID is rejected even if the letter case differs. If the highest cosine similarity to another ID is below 0.40, enrollment can proceed. Similarity scores are not probabilities.
 3. Scores from 0.40 up to but excluding 0.50 require **manual review**. Compare both portraits, IDs, identification documents, and roster entries. Only when the people are clearly different should you check the box and advance to the next candidate or complete enrollment. The default action is to defer.
 4. At 0.50 or above, the server **blocks enrollment** and withholds candidate photos. For a suspected false match, verify the identity and existing record before retrying with a new photo. Existing portraits remain unchanged.
@@ -338,7 +370,7 @@ An OS file lock prevents concurrent enrollments in one directory. Across branche
 
 ## Enrollment encryption and key management
 
-The enrollment tool encrypts JPEG data in memory with AES-256-GCM and saves it as `fracs/dataset/<employee-id>.face`. Authentication verifies the file version and employee ID. The filename exposes the ID. A missing key, tampering, or decryption failure stops authentication. Production authentication accepts no JPG enrollment files.
+The enrollment tool encrypts the complete enrollment record in memory with AES-256-GCM and saves it as `fracs/dataset/<employee-id>.face`. Authentication verifies the file version and employee ID. The filename exposes the ID. A missing key, tampering, or decryption failure stops authentication. Production authentication accepts no JPG enrollment files.
 
 - On a fresh installation, run `./java.sh registration.Maintenance init-key` once. The default key path is `~/.fracs/enrollment.key`. Existing keys are preserved. Use `./java.sh registration.Maintenance check-key` to check key access and length.
 - Configure the enrollment tool and authentication server to read the same local key. For separate accounts, set `FACE_KEY_FILE` to an absolute path outside the project. Use a raw 32-byte key with owner-only permissions. In production, supply a read-only file through a secrets manager and back up the key securely, separately from the data. If you lose the key, restore the original or re-enroll affected employees.
@@ -360,11 +392,11 @@ See [additional evaluation results and deployment criteria](verification/README.
 
 Run `bash tests/java.sh face.Benchmark` to benchmark the Java implementation. The Haar and pixel results are historical. The original ZIP’s SHA-256 is `509d763bd2276aa054d260d7f1000e8be212738134f2f83d8ff13bc2adf1c8ec`.
 
-The legacy detector cropped already face-centered 92 × 112 grayscale images again, which differs substantially from webcam capture. The row without detection is for reference only. The comparisons reuse images of the same people. Zero observed false accepts does not establish zero risk. Measure employee accuracy, complete nine-frame success rates, and spoof resistance separately.
+The legacy detector cropped already face-centered 92 × 112 grayscale images again, which differs substantially from webcam capture. The row without detection is for reference only. The comparisons reuse images of the same people. Zero observed false accepts does not establish zero risk. Measure employee accuracy, complete 13-frame success rates, and spoof resistance separately.
 
 ## Automated authentication baseline
 
-Prepare the [public fixtures](verification/README.md) and FFmpeg, then run `bash tests/auth-evaluation.sh` on macOS. The runner verifies the three fixture hashes, runs the Java matcher components offline and compares aggregate counts against [the reviewed baseline](verification/baseline.json). Check the exit status before using `target/auth-evaluation.json`. A failed setup may leave a previous report in place. The runner never updates the reviewed baseline. No employee images, credentials or database access are needed.
+Prepare the [public fixtures](verification/README.md) and FFmpeg, then run `bash tests/auth-evaluation.sh` on macOS. The runner verifies the three fixture hashes, runs the Java matcher components offline and compares aggregate counts against [the reviewed baseline](verification/motion-baseline.json). Check the exit status before using `target/auth-evaluation.json`. A failed setup may leave a previous report in place. The runner never updates the reviewed baseline. No employee images, credentials or database access are needed.
 
 The check fails on incompatible protocols, thresholds, input hashes or trial counts, additional missing ORL probes, or any increase in false accepts, false rejects or replay passes per condition. EER and timing are descriptive. Run `./mvnw test` for the metric and regression logic without public datasets.
 
@@ -374,7 +406,7 @@ Assign one temporary code per participant in an approved local dataset. Independ
 
 - **Enrollment.** Provide cropped portraits for at least two people using paths such as `ROOT/enrolled/A01.face` or a test-only `ROOT/enrolled/A01.jpg`.
 - **Single images.** Place original webcam frames under paths such as `ROOT/probes/A01/001.jpg` and run `./java.sh face.Evaluate ROOT`.
-- **Nine-frame sequences.** Use a separate root. Place `1.jpg` through `9.jpg` in `ROOT/probes/A01/001_NENMNSNEN/` in the requested order and run `./java.sh face.Evaluate ROOT --live`. Encode the prescribed sequence in the directory suffix. N means neutral, E means both eyes closed, M means mouth open, and S means smile. Match the client limits of 720 pixels on the longest side and 5 MiB total. The production client does not retain authentication photos.
+- **Thirteen-frame sequences.** Use a separate root. Place `1.jpg` through `13.jpg` in `ROOT/probes/A01/001_NENMNSNEN/` in the requested order and run `./java.sh face.Evaluate ROOT --live`. Encode the prescribed sequence in the directory suffix. N means neutral, E means both eyes closed, M means mouth open, and S means smile. Match the client limits of 720 pixels on the longest side and 5 MiB total. The production client does not retain authentication photos.
 - **Metrics.** The false rejection rate (FRR) is the fraction of genuine attempts rejected. The false acceptance rate (FAR) is the fraction of successful comparisons against all other enrolled identities. Both range from 0 to 1. Denominators include detection and action failures. Only single-image mode reports these separately in `failed_before_comparison`. Offline evaluation excludes online token expiry, network failures, and attack success rates.
 - **Study design.** Balance attempts per employee and repeat tests across lighting conditions, eyewear, and camera distances. Comparisons involving the same person are correlated. Avoid drawing safety conclusions from zero false accepts alone. Reserve a separate final evaluation set when tuning thresholds.
 

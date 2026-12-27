@@ -14,18 +14,20 @@ import java.util.*;
 public final class Evaluate {
     private final Set<String> seen = new HashSet<>();
 
-    private byte[] unique(Path p, String id) throws Exception {
+    private byte[] unique(Path p, String id, boolean enrolled) throws Exception {
         byte[] data =
                 p.toString().endsWith(".face")
                         ? Filesafe.decrypt(p, id)
                         : Filesafe.read(p, Filesafe.LIMIT);
+        byte[] original = data;
+        if (enrolled) data = Templates.portrait(data);
         if (data.length < 3
                 || data[0] != -1
                 || data[1] != (byte) 0xd8
                 || data[2] != -1
                 || !seen.add(Filesafe.hash(data)))
             throw new IllegalArgumentException("Invalid or duplicate JPEG");
-        return data;
+        return original;
     }
 
     private static List<Path> list(Path dir, String pattern) throws Exception {
@@ -37,12 +39,12 @@ public final class Evaluate {
     }
 
     private void evaluate(Vision v, Path root, boolean live) throws Exception {
-        Map<String, float[]> gallery = new HashMap<>();
+        Map<String, Templates> gallery = new HashMap<>();
         for (Path path : list(root.resolve("enrolled"), ".+[.](face|jpg)")) {
             String name = path.getFileName().toString(),
                     id = name.substring(0, name.lastIndexOf('.'));
             if (!AuthInput.isValidEmployeeId(id)
-                    || gallery.put(id, v.reference(unique(path, id))) != null)
+                    || gallery.put(id, v.templates(unique(path, id, true))) != null)
                 throw new IllegalArgumentException("Invalid subject");
         }
         var probes = root.resolve("probes");
@@ -62,23 +64,24 @@ public final class Evaluate {
                 trials++;
                 var accepted = new HashSet<String>();
                 if (!live) {
-                    var probe = v.candidate(unique(path, id));
+                    var probe = v.candidate(unique(path, id, false));
                     if (probe == null) failed++;
                     else
                         gallery.forEach(
                                 (owner, ref) -> {
-                                    if (Vision.dot(ref, probe) > Vision.MATCH) accepted.add(owner);
+                                    if (ref.matches(probe)) accepted.add(owner);
                                 });
                 } else {
                     String name = path.getFileName().toString(),
                             poses = name.substring(name.lastIndexOf('_') + 1);
-                    if (!poses.matches("N([EMS]N){4}") || list(path, ".+[.]jpg").size() != 9)
+                    poses = Motion.steps(poses);
+                    if (list(path, ".+[.]jpg").size() != poses.length())
                         throw new IllegalArgumentException();
                     var sequences = new HashMap<String, Vision.Sequence>();
                     gallery.forEach((owner, ref) -> sequences.put(owner, v.new Sequence(ref)));
                     int size = 0;
-                    for (int i = 0; i < 9; i++) {
-                        byte[] data = unique(path.resolve((i + 1) + ".jpg"), id);
+                    for (int i = 0; i < poses.length(); i++) {
+                        byte[] data = unique(path.resolve((i + 1) + ".jpg"), id, false);
                         size += data.length + 4;
                         if (size > Filesafe.LIMIT) throw new IllegalArgumentException();
                         var frame = Vision.decode(data);

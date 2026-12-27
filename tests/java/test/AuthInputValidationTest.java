@@ -25,8 +25,8 @@ public class AuthInputValidationTest {
     private static int failed;
 
     private static byte[] packet(byte[] jpeg) {
-        var data = java.nio.ByteBuffer.allocate((4 + jpeg.length) * AuthService.FRAMES);
-        for (int i = 0; i < AuthService.FRAMES; i++) data.putInt(jpeg.length).put(jpeg);
+        var data = java.nio.ByteBuffer.allocate((4 + jpeg.length) * AuthService.SAMPLES);
+        for (int i = 0; i < AuthService.SAMPLES; i++) data.putInt(jpeg.length).put(jpeg);
         return data.array();
     }
 

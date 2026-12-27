@@ -38,6 +38,7 @@ bash tests/java.sh face.Benchmark face.Conditions
 | 구성요소 | 확인한 조건 |
 |---|---|
 | [YuNet](https://github.com/opencv/opencv_zoo/blob/main/models/face_detection_yunet/LICENSE) | MIT. 배포 시 저작권 및 허가 문구 유지. |
+| [MiniFASNet V2](https://github.com/minivision-ai/Silent-Face-Anti-Spoofing) 및 [ONNX 변환본](https://huggingface.co/garciafido/minifasnet-v2-anti-spoofing-onnx) | Apache 2.0 표기. 배포 시 라이선스와 고지를 보존하고 가중치 및 학습 데이터의 회사 사용 조건을 별도 확인한다. |
 | [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) | Apache 2.0. 라이선스와 관련 고지 유지, 수정 파일 표시, 해당 NOTICE 포함. |
 | [MediaPipe](https://github.com/google-ai-edge/mediapipe/blob/master/LICENSE) | 코드 Apache 2.0. [BlazeFace](https://storage.googleapis.com/mediapipe-assets/MediaPipe%20BlazeFace%20Model%20Card%20%28Short%20Range%29.pdf), [FaceMesh V2](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Face%20Mesh%20V2.pdf), [Blendshape V2](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Blendshape%20V2.pdf) 모델 카드에도 Apache 2.0 표기. 사용 중인 float16/1 번들의 메타데이터 및 개별 파일과 카드의 정확한 대응과 추가 고지는 배포 전 확인 필요. |
 
@@ -89,3 +90,53 @@ bash tests/java.sh registration.DuplicateReviewTest
 ## Java 전환 후 확인
 
 macOS arm64, JDK 24의 Java 21 호환 빌드, OpenPnP OpenCV 4.9.0-0에서 ORL 본인 355/360, 타인 0/14,040, 중복 차단 353건과 검토 5건을 확인했다. Yale 안경 14/14, 미착용 8/8, 좌우 조명 각 15/15다. 반복 사진과 혼합 정지 사진은 각각 0/15 통과했고 한 합성 클립의 81개 요청은 모두 거부했다. 혼합 정지 사진은 wink를 포함하는 새 조합이다. 기존 results.json과 위 시간 측정은 전환 이전 기록이다.
+
+## 실시간 촬영 안내 검증
+
+`bash tests/java.sh face.CaptureSmoke`로 빈 프레임 거부와 Yale normal 15장의 촬영 안내를 확인한다. 2026-12-27 macOS에서 실제 MediaPipe 모델을 사용해 촬영 가능 9장, 거리 조정 5장, 표정 조정 1장을 확인했다. 이는 사원 신원 비교나 9장 통과율을 측정한 결과가 아니다. 기존 기준선 자동 비교는 서버 측 판정의 회귀를 확인한다.
+
+실제 단말에서는 기본 및 느린 촬영 모두에서 조명을 바꾸고 카메라에서 멀어지거나 옆 사람이 들어올 때 단계가 유지되는지 확인한다. 조건을 바로잡으면 해당 단계에서 촬영이 재개되어야 한다. 취소 및 시간 만료 때 부분 사진이 서버로 제출되지 않는지 확인한다. 현장 검증 시 재시도 빈도와 전체 촬영 시간도 별도로 기록한다.
+
+## 다중 템플릿 비교
+
+`bash tests/java.sh face.TemplateBenchmark`로 ORL 40명의 1~3번 사진을 200×200 JPEG로 변환해 등록하고 4~10번 사진을 원래 해상도에서 비교한다. 단일 방식은 1번만 사용한다. 두 방식에 같은 시험 사진과 같은 사람을 사용하기 위해 3장 상호 비교를 통과하지 못한 1명을 양쪽 평가에서 제외했다. 등록 가능 인원은 39/40이며 이 결과는 기존 40명 기준선과 직접 비교할 수 없다.
+
+| 2026-12-27 평가 | 단일 | 다중 |
+|---|---:|---:|
+| 본인 거부 | 0/273 | 0/273 |
+| 타인 승인 | 0/10,374 | 0/10,374 |
+| 본인 중복 후보 누락 | 0/273 | 0/273 |
+| 다른 사람과 비교 시 검토 또는 차단 대상 | 4/10,374 | 5/10,374 |
+
+중복 검사는 각 시험 사진 한 장과 등록 템플릿을 비교한 쌍 단위 집계다. 신규 3장과 기존 3장의 실운영 검토율은 별도 검증이 필요하다. 등록 시 같은 카메라에서 연속으로 찍은 무표정 사진은 공개 사진보다 서로 비슷할 수 있다. 이번 비교에서는 본인 인식 개선이 관찰되지 않았다. 안경 착용 변화나 조명 차이에 대한 사원별 효과 및 정상 9장 인증 성공률은 미측정이다.
+
+## 동작 연속성 평가 (프로토콜 2)
+
+현재 `bash tests/auth-evaluation.sh`는 [13장 기준선](motion-baseline.json)을 사용한다. [이전 9장 기준선](baseline.json)은 과거 결과다. 단일 사진 비교는 그대로 유지한다. 2026-12-27 실행에서 동일 사진 13장 반복 0/15, 기존 혼합 사진 사이에 두 이미지를 반씩 섞은 중간 장면 4개를 추가한 조합 0/15, 합성 영상 한 편에서 추출한 13장에 서로 다른 순서를 요청한 결과 0/81이 통과했다.
+
+전체 인증 경로의 결과이므로 동작 검사 하나의 방어율로 해석할 수 없다. 합성 점수를 사용하는 단위 테스트는 81가지 정상 순서, 단계 생략과 바뀐 순서, 정지 및 역방향 동작, 급격한 위치와 크기 변화를 확인한다. 실제 사용자의 13장 인증 성공률, 눈을 반쯤 감는 동작의 접근성, 카메라별 소요 시간과 화면 재촬영은 미검증이다.
+
+## MiniFASNet V2 연동 검사
+
+`./mvnw test-compile` 후 `bash tests/anti-spoof.sh`를 실행한다. 임시 단말에서 모델 누락과 변조는 시작 코드 12로 거부되고 정상 모델은 등록 데이터가 없는 상태의 코드 14로 시작 검사를 마쳤다. [원본 공개 샘플](https://github.com/minivision-ai/Silent-Face-Anti-Spoofing/tree/master/images/sample)에서 YuNet으로 얼굴을 검출하고 OpenCV DNN으로 측정한 생체 점수는 다음과 같다.
+
+| 샘플 | 생체 점수 | 단독 모델 판정 |
+|---|---:|---|
+| T1 | 0.999759 | 정상 |
+| F1 | 0.017972 | 거부 |
+| F2 | 0.000651 | 거부 |
+
+각 사진을 한 번 추론한 뒤 같은 점수를 13회 입력해 판정 규칙을 확인했다. 실제 13장 촬영 시도나 독립적인 성능 평가에 해당하지 않는다. 정상 사진도 파일로 인증할 수 없다. 정지 사진과 영상의 전체 경로 회귀 검사는 기존 `bash tests/auth-evaluation.sh`로 실행한다. 동작·신원 검사에서 먼저 거부될 수 있으므로 그 결과로 모델 단독 성능을 추정하지 않는다.
+
+## 인증 속도 측정 (2026-12-28)
+
+macOS arm64, JDK 24, OpenCV 4.9.0 환경에서 `./mvnw test-compile` 후 `bash tests/anti-spoof.sh --benchmark`를 실행했다. 각 방식은 모델을 미리 로드하고 1회 준비 실행 후 10회 측정했다. 매회 같은 T1 JPEG를 13장 처리하며 중간에 거부하지 않고 JPEG 디코딩, MediaPipe, YuNet, 원본·반전 SFace, MiniFASNet을 모두 실행했다. 추론량을 고정하기 위한 시험으로 실제 인증 경로에서는 같은 사진의 반복을 거부한다.
+
+| 처리 방식 | 13장 중앙값 | 10회 중 최댓값 |
+|---|---:|---:|
+| 순차 처리 | 502.2 ms | 507.3 ms |
+| 다음 장 디코딩·랜드마크 추출 병행 | 424.8 ms | 431.6 ms |
+
+중앙값은 77.4 ms(15.4%) 줄었다. 순차 처리 평균 중 JPEG 디코딩은 17.1 ms, 랜드마크 추출은 65.2 ms, 얼굴 검출·특징 추출·위조 검사는 420.0 ms였다. 별도 스레드 수 실험에서 1개 사용 시 838.9 ms, 4개 사용 시 498.1 ms, 기본 14개 사용 시 504.3 ms로 측정해 OpenCV 기본 설정을 유지했다. 검사 순서와 임계값은 동일하다.
+
+기본 촬영 대기 시간의 합은 9초에서 3.4초로 줄였다. 중간 동작 4장은 별도 고정 대기 없이 조건 충족을 기다린다. 81가지 순서의 대기 시간을 검증하고, 한 순서를 모든 프레임이 즉시 조건을 충족하는 30fps 모의 카메라로 실행했을 때 기본 4.040초, 천천히 촬영 15.937초가 걸렸다. 실제 사용자의 반응과 재시도, 카메라 기동, 등록 데이터 복호화, 통신 및 DB 처리까지 포함한 출입 시간은 현장 측정이 필요하다.

@@ -10,7 +10,8 @@ public interface AuthService extends Remote {
     int MAX_IMAGE_BYTES = 5 * 1024 * 1024;
     int MAX_IMAGE_DIMENSION = 4096;
 
-    int FRAMES = 9;
+    int FRAMES = 9; // challenge prompts
+    int SAMPLES = 13; // four additional transition images
 
     /** Returns a one-use token ending with the requested poses, or null if unavailable. */
     String beginChallenge(String employeeId) throws RemoteException;

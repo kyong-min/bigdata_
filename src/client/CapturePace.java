@@ -6,16 +6,23 @@ enum CapturePace {
     STANDARD, RELAXED;
 
     int millis(int index, char pose) {
+        if (Character.isLowerCase(pose)) return 0;
         if (this == RELAXED) return 1700;
-        return index == 0 || pose != 'N' ? 1200 : 750;
+        if (index == 0) return 600;
+        return pose == 'N' ? 300 : 400;
     }
 
-    void capture(int index, char pose, Runnable readFrame) {
+    interface FrameReader {
+        boolean read(boolean eligible);
+    }
+
+    void capture(int index, char pose, FrameReader readFrame) {
         long duration = TimeUnit.MILLISECONDS.toNanos(millis(index, pose));
         long start = System.nanoTime();
         // Keep draining the camera while the user follows the prompt.
-        do {
-            readFrame.run();
-        } while (System.nanoTime() - start < duration);
+        while (true) {
+            boolean eligible = System.nanoTime() - start >= duration;
+            if (readFrame.read(eligible) && eligible) return;
+        }
     }
 }
