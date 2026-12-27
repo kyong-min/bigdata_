@@ -53,6 +53,10 @@ public final class Conditions {
     }
 
     public static void main(String[] args) throws Exception {
+        run(new Baseline());
+    }
+
+    static void run(Baseline run) throws Exception {
         try (var v = new Vision();
                 var zip = new ZipFile("output/pilot/yale.zip")) {
             float[][] refs = new float[15][];
@@ -70,6 +74,8 @@ public final class Conditions {
                                 .split(" ")) frames.add(image(zip, i + 1, k));
                 if (pass(v, refs[i], "NENMNSNEN", frames)) mixed++;
             }
+            run.attacks.put("repeated", new Baseline.Attack(15, repeated));
+            run.attacks.put("mixed", new Baseline.Attack(15, mixed));
             System.out.println("Repeated " + repeated + "/15 mixed " + mixed + "/15");
             for (String kind :
                     "glasses noglasses centerlight leftlight rightlight happy sleepy surprised sad wink dark bright"
@@ -92,6 +98,8 @@ public final class Conditions {
                                 else wrong++;
                             }
                 }
+                run.comparisons.put("yale_" + kind,
+                        new Baseline.Result(total, total - correct, total * 14, wrong));
                 System.out.printf("%s %d/%d false accepts %d%n", kind, correct, total, wrong);
             }
             // The bundled macOS OpenCV backend does not decode this MP4. Decode only this offline
@@ -137,6 +145,7 @@ public final class Conditions {
                     poses.append("EMS".charAt(j % 3)).append('N');
                 if (pass(v, ref, poses.toString(), samples)) accepted++;
             }
+            run.attacks.put("single_clip", new Baseline.Attack(81, accepted));
             System.out.printf("Single clip replay %d/81%n", accepted);
         }
     }

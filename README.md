@@ -44,7 +44,7 @@ OpenCV selects the native resource bundled with OpenPnP OpenCV 4.9.0-0. MediaPip
 | Linux x64 | `manylinux_2_28_x86_64` | `native/linux-x64/libmediapipe.so` | Selection and hash only |
 | Linux ARM64 | `manylinux_2_28_aarch64` | `native/linux-arm64/libmediapipe.so` | Selection and hash only |
 
-Intel macOS and 32-bit JVMs have no pinned MediaPipe bundle. On Apple Silicon only, the old `lib/libmediapipe.dylib` path works when the platform directory is absent. A missing or modified file inside an existing platform directory stops loading. The loader never tries another platform. Revalidate the native ABI before changing binary pins. File selection alone does not port macOS-specific enrollment account checks, shell test harnesses, or scheduled jobs to Windows or Linux.
+Intel macOS and 32-bit JVMs have no pinned MediaPipe bundle. On Apple Silicon only, the old `lib/libmediapipe.dylib` path works when the platform directory is absent. A missing or modified file inside an existing platform directory stops loading. The loader never tries another platform. Revalidate the native ABI before changing binary pins. File selection alone does not port shell test harnesses or scheduled jobs to Windows or Linux.
 
 Run `./java.sh face.NativeLibraries --path` to verify the selected bundle and print its absolute library path. Run `./java.sh face.Vision` to check live model loading and inference. On Windows with JDK 21 and Maven, use `mvn clean compile` and `java -cp "target/classes;target/dependency/*" face.Vision` from the project root for the native smoke test. Windows execution has not been verified.
 
@@ -310,7 +310,9 @@ This is an experimental expression check. There are only 81 possible action sequ
 Add only individually approved OS accounts to the dedicated `fracs-enrollers` group. Exclude shared kiosk accounts and the authentication server account. Entering an employee ID selects the enrollment record. The operator must independently verify the person and ID against an identity document and the HR roster.
 
 - On macOS, create the group and add approved accounts under **Users & Groups** in System Settings.
-- After a membership change, sign out and back in. When revoking access, terminate existing processes and sessions. Verify membership with `id -Gn`. If the group is missing or membership cannot be verified, the application blocks enrollment, key initialization, JPG migration, and original file deletion. The authentication server can use existing portraits without group membership.
+- On Windows, create a local `fracs-enrollers` group on each station and API host. Add approved users directly on stations and the enrollment service account directly on the API host. Both the enabled token group and current direct user SID membership are required. Nested groups and built-in Administrators alone grant no access. Removal takes effect at the next check. After a grant, sign in again or restart the service. Missing groups and lookup errors block enrollment. Database administration remains separate.
+- On Windows with JDK 21+ and Maven, run `./tests/windows-enrollment.ps1 -Expected Allow` as an approved operator and repeat with `-Expected Deny` as an unauthorized user. The script checks existing permissions without changing memberships. After compilation, run `java.exe -cp "target/classes;target/dependency/*" registration.EnrollmentAccess` for a standalone check. Exit codes are 0 for approval, 3 for denial and 1 for a check failure.
+- On Unix, after a membership change, sign out and back in. When revoking access, terminate existing processes and sessions. Verify membership with `id -Gn`. If the group is missing or membership cannot be verified, the application blocks enrollment, key initialization, JPG migration, and original file deletion. The authentication server can use existing portraits without group membership.
 - Apply the [registry database upgrades and grants](DB/face_registry.md) before running `./java.sh registration.Enroll <employee-id>`. After the active employee lookup, one person must face the camera and complete the prompts within 45 seconds. Keep the entire face in frame. Follow the prompts for a neutral face, closed eyes, open mouth, and smile. Briefly close and reopen both eyes when requested. Capture happens automatically when the expression matches. Cancel or close the window to stop.
 - The OS account identifies the operator. Group checks alone cannot prevent direct file changes. Restrict write access to deployed code and parent directories to system administrators. Give the server only the access needed to read enrollment data and delete files for former employees. New POSIX files are owner-only. For a separate server, provision a service-account-only read copy and a separate copy of the same key. Deny ordinary users access to both the key and enrollment directory.
 
@@ -359,6 +361,12 @@ See [additional evaluation results and deployment criteria](verification/README.
 Run `bash tests/java.sh face.Benchmark` to benchmark the Java implementation. The Haar and pixel results are historical. The original ZIP’s SHA-256 is `509d763bd2276aa054d260d7f1000e8be212738134f2f83d8ff13bc2adf1c8ec`.
 
 The legacy detector cropped already face-centered 92 × 112 grayscale images again, which differs substantially from webcam capture. The row without detection is for reference only. The comparisons reuse images of the same people. Zero observed false accepts does not establish zero risk. Measure employee accuracy, complete nine-frame success rates, and spoof resistance separately.
+
+## Automated authentication baseline
+
+Prepare the [public fixtures](verification/README.md) and FFmpeg, then run `bash tests/auth-evaluation.sh` on macOS. The runner verifies the three fixture hashes, runs the Java matcher components offline and compares aggregate counts against [the reviewed baseline](verification/baseline.json). Check the exit status before using `target/auth-evaluation.json`. A failed setup may leave a previous report in place. The runner never updates the reviewed baseline. No employee images, credentials or database access are needed.
+
+The check fails on incompatible protocols, thresholds, input hashes or trial counts, additional missing ORL probes, or any increase in false accepts, false rejects or replay passes per condition. EER and timing are descriptive. Run `./mvnw test` for the metric and regression logic without public datasets.
 
 ## Evaluating accuracy with employee data
 

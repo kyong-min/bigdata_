@@ -29,6 +29,7 @@ public final class Maintenance {
         PrivateFiles.directories(key.getParent());
         if (key.getParent().toRealPath().startsWith(Filesafe.ROOT.getParent().toRealPath()))
             throw new SecurityException();
+        Transport.requireAdmin();
         PrivateFiles.createFile(key);
         Files.write(key, Filesafe.random(32), StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
     }

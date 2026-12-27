@@ -28,6 +28,8 @@
 
 서버와 단말에 프로젝트의 Java 라이브러리와 모델을 배치한다. 인증서와 CA는 PEM, 개인 키는 암호 없는 PKCS#8 PEM(BEGIN PRIVATE KEY)을 사용하고 0600으로 보호한다. 서비스 OS 계정과 단말 등록 담당자는 각각 fracs-enrollers 그룹에 속해야 한다. 서비스는 단일 프로세스로 실행한다.
 
+Windows에서는 단말과 API 서버에 각각 로컬 그룹 `fracs-enrollers`를 만든다. 단말에는 승인된 담당자 계정을, 서버에는 등록 API 서비스 계정을 직접 추가한다. 기본 Administrators 소속이나 중첩 그룹만으로는 승인되지 않는다. 그룹 추가 후 재로그인하거나 서비스를 재시작한다. 권한 회수는 다음 검사부터 반영되며 그룹 조회 실패 시에도 등록을 차단한다. 빌드 후 해당 실행 계정으로 `java.exe -cp "target/classes;target/dependency/*" registration.EnrollmentAccess`를 실행한다. 종료 코드 0은 승인, 3은 거부, 1은 점검 오류다. 이 검사는 DB와 카메라를 사용하지 않는다.
+
 개인 토큰은 보호된 경로에서 한 번 생성하고 SHA-256만 서버에 전달한다. 예시는 기존 파일을 덮어쓰지 않는다.
 
 ```sh

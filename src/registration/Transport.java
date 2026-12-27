@@ -20,6 +20,8 @@ import javax.net.ssl.*;
 public final class Transport {
     public static final Gson JSON = new GsonBuilder().disableHtmlEscaping().create();
 
+    static final String ENROLLERS = "fracs-enrollers";
+
     private Transport() {}
 
     public static List<X509Certificate> certificates(String var) throws Exception {
@@ -93,11 +95,16 @@ public final class Transport {
     }
 
     public static void requireAdmin() throws Exception {
-        // Verify both process groups and current directory membership on the supported macOS host.
+        // Use the actual filesystem provider, independent of configurable OS properties.
+        if (FileSystems.getDefault().getSeparator().equals("\\")) {
+            WindowsEnrollment.requireAdmin();
+            return;
+        }
+        // Verify both process groups and current directory membership on Unix.
         String name = id("-un");
         if (!name.matches("[A-Za-z0-9_][A-Za-z0-9_.-]*")
-                || !Arrays.asList(id("-Gn").split(" ")).contains("fracs-enrollers")
-                || !Arrays.asList(id("-Gn", name).split(" ")).contains("fracs-enrollers"))
+                || !Arrays.asList(id("-Gn").split(" ")).contains(ENROLLERS)
+                || !Arrays.asList(id("-Gn", name).split(" ")).contains(ENROLLERS))
             throw new SecurityException("등록 담당자 권한이 필요합니다.");
     }
 

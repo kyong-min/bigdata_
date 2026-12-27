@@ -18,6 +18,10 @@ public final class Benchmark {
     }
 
     public static void main(String[] args) throws Exception {
+        run(new Baseline());
+    }
+
+    static void run(Baseline run) throws Exception {
         try (var v = new Vision();
                 var archive = new ZipFile("output/att_faces.zip")) {
             float[][] gallery = new float[40][];
@@ -39,7 +43,15 @@ public final class Benchmark {
                                                                         + ".pgm"))
                                                 .readAllBytes());
                         try {
-                            float[] probe = v.candidate(jpeg(image));
+                            byte[] input = jpeg(image);
+                            long start = System.nanoTime();
+                            float[] probe = v.candidate(input);
+                            if (i > 1 && probe != null) {
+                                double own = Vision.dot(probe, gallery[owner]);
+                                run.millis.add((System.nanoTime() - start) / 1e6);
+                                if (own > Vision.MATCH) genuine++;
+                                run.score(own, true);
+                            }
                             Imgproc.resize(image, image, new Size(200, 200));
                             float[] resized = v.reference(jpeg(image));
                             if (i == 1) {
@@ -51,9 +63,10 @@ public final class Benchmark {
                             }
                             double max = -1;
                             for (int k = 0; k < 40; k++) {
-                                if (probe != null && Vision.dot(probe, gallery[k]) > Vision.MATCH) {
-                                    if (k == owner) genuine++;
-                                    else wrong++;
+                                if (probe != null && k != owner) {
+                                    double other = Vision.dot(probe, gallery[k]);
+                                    run.score(other, false);
+                                    if (other > Vision.MATCH) wrong++;
                                 }
                                 double s = Vision.dot(resized, gallery[k]);
                                 if (k != owner) max = Math.max(max, s);
@@ -71,6 +84,7 @@ public final class Benchmark {
                     "ORL genuine %d/360 impostor %d/14040 blocked %d review %d absentBlocked %d"
                         + " absentReview %d landmarks %d/40%n",
                     genuine, wrong, blocked, review, otherBlocked, otherReview, landmarks);
+            run.comparisons.put("orl", new Baseline.Result(360, 360 - genuine, 14040, wrong));
             if (landmarks == 0) throw new AssertionError("No landmark scores");
         }
     }

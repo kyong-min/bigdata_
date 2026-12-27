@@ -1,0 +1,149 @@
+{
+  "protocol": 1,
+  "threshold": 0.5,
+  "fixtures": {
+    "att_faces.zip": "509d763bd2276aa054d260d7f1000e8be212738134f2f83d8ff13bc2adf1c8ec",
+    "pilot/avatar.mp4": "9829e38aa93dfface99b6b5f9462fbe73e0bf21d4732011dbafc28859fe064f8",
+    "pilot/yale.zip": "7b079d5441ec150726b70ccc8a3c6b7b34219e87b2b4ed65533fea2ddc0a3cc2"
+  },
+  "comparisons": {
+    "orl": {
+      "genuine": 360,
+      "rejected": 5,
+      "impostors": 14040,
+      "accepted": 0,
+      "frr": 0.013888888888888888,
+      "far": 0.0
+    },
+    "yale_bright": {
+      "genuine": 14,
+      "rejected": 0,
+      "impostors": 196,
+      "accepted": 0,
+      "frr": 0.0,
+      "far": 0.0
+    },
+    "yale_centerlight": {
+      "genuine": 14,
+      "rejected": 0,
+      "impostors": 196,
+      "accepted": 0,
+      "frr": 0.0,
+      "far": 0.0
+    },
+    "yale_dark": {
+      "genuine": 14,
+      "rejected": 0,
+      "impostors": 196,
+      "accepted": 0,
+      "frr": 0.0,
+      "far": 0.0
+    },
+    "yale_glasses": {
+      "genuine": 14,
+      "rejected": 0,
+      "impostors": 196,
+      "accepted": 0,
+      "frr": 0.0,
+      "far": 0.0
+    },
+    "yale_happy": {
+      "genuine": 15,
+      "rejected": 0,
+      "impostors": 210,
+      "accepted": 0,
+      "frr": 0.0,
+      "far": 0.0
+    },
+    "yale_leftlight": {
+      "genuine": 15,
+      "rejected": 0,
+      "impostors": 210,
+      "accepted": 0,
+      "frr": 0.0,
+      "far": 0.0
+    },
+    "yale_noglasses": {
+      "genuine": 8,
+      "rejected": 0,
+      "impostors": 112,
+      "accepted": 0,
+      "frr": 0.0,
+      "far": 0.0
+    },
+    "yale_rightlight": {
+      "genuine": 15,
+      "rejected": 0,
+      "impostors": 210,
+      "accepted": 0,
+      "frr": 0.0,
+      "far": 0.0
+    },
+    "yale_sad": {
+      "genuine": 14,
+      "rejected": 0,
+      "impostors": 196,
+      "accepted": 0,
+      "frr": 0.0,
+      "far": 0.0
+    },
+    "yale_sleepy": {
+      "genuine": 15,
+      "rejected": 0,
+      "impostors": 210,
+      "accepted": 0,
+      "frr": 0.0,
+      "far": 0.0
+    },
+    "yale_surprised": {
+      "genuine": 15,
+      "rejected": 0,
+      "impostors": 210,
+      "accepted": 0,
+      "frr": 0.0,
+      "far": 0.0
+    },
+    "yale_wink": {
+      "genuine": 15,
+      "rejected": 0,
+      "impostors": 210,
+      "accepted": 0,
+      "frr": 0.0,
+      "far": 0.0
+    }
+  },
+  "attacks": {
+    "mixed": {
+      "attempts": 15,
+      "passed": 0,
+      "passRate": 0.0
+    },
+    "repeated": {
+      "attempts": 15,
+      "passed": 0,
+      "passRate": 0.0
+    },
+    "single_clip": {
+      "attempts": 81,
+      "passed": 0,
+      "passRate": 0.0
+    }
+  },
+  "orlScoredEer": 2.1367521367521368E-4,
+  "orlMissingProbes": 0,
+  "orlSingleProbeMs": {
+    "p50": 25.902125,
+    "p95": 27.488
+  },
+  "java": "24.0.1",
+  "os": "Mac OS X",
+  "arch": "aarch64",
+  "opencv": "4.9.0",
+  "unmeasured": [
+    "employee_accuracy",
+    "live_nine_frame_success",
+    "APCER",
+    "BPCER",
+    "door_latency"
+  ]
+}
