@@ -17,7 +17,6 @@ public final class Matcher {
             throws Exception {
         // Consume the bounded request before an early rejection can break the server's pipe.
         byte[] packet = source.readNBytes(AuthService.MAX_IMAGE_BYTES + 1);
-        if (packet.length > AuthService.MAX_IMAGE_BYTES) return false;
         return verifyPacket(vision, id, poses, packet);
     }
 
@@ -27,8 +26,10 @@ public final class Matcher {
 
     private static boolean verifyPacket(Vision vision, String id, String poses, byte[] packet)
             throws Exception {
-        var input = new DataInputStream(new ByteArrayInputStream(packet));
-        if (!AuthInput.isValidEmployeeId(id) || !poses.matches("N([EMS]N){4}")) return false;
+        String steps = Motion.stepsOrNull(poses);
+        if (steps == null || !AuthInput.isValidEmployeeId(id)) return false;
+        var images = AuthInput.frames(packet);
+        if (images == null) return false;
         Templates reference;
         try {
             reference = vision.templates(Filesafe.decrypt(id));
@@ -36,20 +37,6 @@ public final class Matcher {
             throw new ReferenceFailure(failure);
         }
         var sequence = vision.new Sequence(reference);
-        int remaining = AuthService.MAX_IMAGE_BYTES;
-        String steps = Motion.steps(poses);
-        var images = new byte[steps.length()][];
-        for (int i = 0; i < images.length; i++) {
-            if (input.available() < 4) return false;
-            int n = input.readInt();
-            if (n < 3 || n > remaining - 4 || n > input.available()) return false;
-            remaining -= n + 4;
-            var jpeg = input.readNBytes(n);
-            if (jpeg.length != n || jpeg[0] != -1 || jpeg[1] != (byte) 0xd8 || jpeg[2] != -1)
-                return false;
-            images[i] = jpeg;
-        }
-        if (input.read() != -1) return false;
         return FramePipeline.run(vision, images,
                 (index, frame, face) -> sequence.accept(frame, steps.charAt(index), face) == null);
     }

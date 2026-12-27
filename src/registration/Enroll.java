@@ -86,7 +86,7 @@ public final class Enroll {
                 if (cancelled.get() || System.nanoTime() >= deadline)
                     throw new CancellationException();
                 if (!camera.read(raw) || raw.empty()) throw new IOException("Camera failure");
-                double scale = Math.min(1., 720. / Math.max(raw.rows(), raw.cols()));
+                double scale = Math.min(1., (double) interface_.AuthService.MAX_IMAGE_DIMENSION / Math.max(raw.rows(), raw.cols()));
                 Imgproc.resize(raw, frame, new Size(), scale, scale);
                 char pose = poses.charAt(i);
                 String text =

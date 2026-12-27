@@ -11,6 +11,7 @@ import com.google.gson.*;
 import com.sun.net.httpserver.*;
 
 import face.*;
+import static interface_.AuthService.MAX_IMAGE_DIMENSION;
 
 import org.opencv.core.*;
 
@@ -26,7 +27,7 @@ import java.util.concurrent.*;
 import java.util.concurrent.locks.ReentrantLock;
 
 public final class RegistrationServer {
-    private static final int MAX_PACKET = 4 + interface_.AuthService.SAMPLES * 720 * 720 * 3;
+    private static final int MAX_PACKET = 4 + interface_.AuthService.SAMPLES * MAX_IMAGE_DIMENSION * MAX_IMAGE_DIMENSION * 3;
     private static final SecureRandom RNG = new SecureRandom();
     private static final String INSTANCE = token().substring(0, 16);
 
@@ -92,7 +93,7 @@ public final class RegistrationServer {
         poses = Motion.steps(poses);
         var input = ByteBuffer.wrap(packet);
         int h = input.getShort(), w = input.getShort();
-        if (Math.min(h, w) < 120 || Math.max(h, w) > 720 || input.remaining() != poses.length() * h * w * 3)
+        if (Math.min(h, w) < 120 || Math.max(h, w) > MAX_IMAGE_DIMENSION || input.remaining() != poses.length() * h * w * 3)
             throw new Denied(422);
         var sequence = engine.new Sequence(null);
         Mat frame = new Mat(h, w, CvType.CV_8UC3);

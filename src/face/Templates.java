@@ -8,11 +8,14 @@ public final class Templates {
     private static final int MAGIC = 0x53465431;
     private static final int HEADER = 8 + 2 * 128 * Float.BYTES;
     private final float[][] vectors;
+    private final double[] squaredNorms;
 
     private Templates(float[]... vectors) {
+        squaredNorms = new double[vectors.length];
         for (int i = 0; i < vectors.length; i++) {
-            float[] v = vectors[i];
-            if (v.length != 128 || !(Math.abs(Vision.dot(v, v) - 1) < .001))
+            float[] v = vectors[i] = vectors[i].clone();
+            squaredNorms[i] = Vision.dot(v, v);
+            if (v.length != 128 || !(Math.abs(squaredNorms[i] - 1) < .001))
                 throw new IllegalArgumentException("Invalid template");
             for (int j = 0; j < i; j++)
                 if (!(Vision.dot(v, vectors[j]) > Vision.MATCH))
@@ -27,10 +30,10 @@ public final class Templates {
         return new Templates(primary, middle, last);
     }
 
-    public float[] primary() { return vectors[0]; }
+    public float[] primary() { return vectors[0].clone(); }
 
     public boolean matches(float[] probe) {
-        double first = Vision.dot(primary(), probe);
+        double first = Vision.dot(vectors[0], probe);
         if (vectors.length == 1) return first > Vision.MATCH;
         if (!(first > Vision.REVIEW)) return false;
         int votes = first > Vision.MATCH ? 1 : 0;
@@ -41,9 +44,11 @@ public final class Templates {
 
     public double duplicateScore(Templates other) {
         double best = -1;
-        for (var a : vectors)
-            for (var b : other.vectors)
-                best = Math.max(best, Vision.dot(a, b) / Math.sqrt(Vision.dot(a, a) * Vision.dot(b, b)));
+        for (int i = 0; i < vectors.length; i++)
+            for (int j = 0; j < other.vectors.length; j++) {
+                double norm = Math.sqrt(squaredNorms[i] * other.squaredNorms[j]);
+                best = Math.max(best, Vision.dot(vectors[i], other.vectors[j]) / norm);
+            }
         if (!Double.isFinite(best)) throw new SecurityException();
         return Math.min(1, best);
     }

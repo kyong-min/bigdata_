@@ -2,11 +2,19 @@ package face;
 
 /** Per-attempt state. Lowercase steps represent partial expressions before the peak. */
 public final class Motion {
+    private static final java.util.regex.Pattern CHALLENGE =
+            java.util.regex.Pattern.compile("N([EMS]N){4}");
+
     private Motion() {}
 
     public static String steps(String challenge) {
-        if (challenge == null || !challenge.matches("N([EMS]N){4}"))
-            throw new IllegalArgumentException("Invalid motion challenge");
+        var steps = stepsOrNull(challenge);
+        if (steps == null) throw new IllegalArgumentException("Invalid motion challenge");
+        return steps;
+    }
+
+    static String stepsOrNull(String challenge) {
+        if (challenge == null || !CHALLENGE.matcher(challenge).matches()) return null;
         var result = new StringBuilder("N");
         for (int i = 1; i < challenge.length(); i += 2) {
             char action = challenge.charAt(i);

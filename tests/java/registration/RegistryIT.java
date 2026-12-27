@@ -80,7 +80,7 @@ public final class RegistryIT {
             try (var delayed = open("east");
                     var west = open("west")) {
                 check(Arrays.equals(west.photo("A"), a));
-                check(west.compare(v.reference(photo(20, 2))).getFirst().score() >= Vision.MATCH);
+                check(west.compare(Templates.single(v.reference(photo(20, 2)))).getFirst().score() >= Vision.MATCH);
                 west.commit(west.employee("B", false), b, v.reference(b), List.of(), false);
                 deny(
                         SecurityException.class,
@@ -95,7 +95,7 @@ public final class RegistryIT {
             try (var db = open("west")) {
                 byte[] jpg = photo(2, 7);
                 var vec = v.reference(jpg);
-                var matches = db.compare(vec);
+                var matches = db.compare(Templates.single(vec));
                 check(
                         matches.size() == 1
                                 && matches.getFirst().candidate().equals("A")

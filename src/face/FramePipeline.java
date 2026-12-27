@@ -3,6 +3,7 @@ package face;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import org.opencv.core.Mat;
+import util.AuthInput.Jpeg;
 
 /** A single producer owns MediaPipe. Only the caller runs the OpenCV face networks. */
 final class FramePipeline {
@@ -16,7 +17,7 @@ final class FramePipeline {
         public void close() { frame.release(); }
     }
 
-    private static Prepared prepare(Vision vision, byte[] jpeg) {
+    private static Prepared prepare(Vision vision, Jpeg jpeg) {
         Mat frame = Vision.decode(jpeg);
         try {
             return new Prepared(frame, vision.detect(frame));
@@ -26,7 +27,7 @@ final class FramePipeline {
         }
     }
 
-    static boolean run(Vision vision, byte[][] images, Check check) {
+    static boolean run(Vision vision, Jpeg[] images, Check check) {
         if (images.length != interface_.AuthService.SAMPLES) return false;
         try (var producer = Executors.newSingleThreadExecutor()) {
             CompletableFuture<Prepared> pending =
@@ -38,7 +39,7 @@ final class FramePipeline {
                     try (var current = task.join()) {
                         if (current.face == null) return false;
                         if (i + 1 < images.length) {
-                            byte[] jpeg = images[i + 1];
+                            Jpeg jpeg = images[i + 1];
                             pending = CompletableFuture.supplyAsync(() -> prepare(vision, jpeg), producer);
                         }
                         if (!check.accept(i, current.frame, current.face)) return false;

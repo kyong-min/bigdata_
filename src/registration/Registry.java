@@ -160,38 +160,32 @@ final class Registry implements AutoCloseable {
         return v;
     }
 
-    List<Match> compare(float[] v) throws Exception {
-        return compare(Templates.single(v));
-    }
-
-    // Stream one encrypted profile at a time, retaining only the validated vectors.
-    Map<String, Templates> profiles() throws Exception {
-        var profiles = new TreeMap<String, Templates>();
+    // Never retain all decrypted profiles during a single enrollment comparison.
+    void forEachProfile(java.util.function.BiConsumer<String, Templates> consumer) throws Exception {
+        int count = 0;
         try (var query = db.createStatement(ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY)) {
             query.setFetchSize(Integer.MIN_VALUE);
-            try (var r = query.executeQuery("SELECT emp_id,enrollment_id,encrypted_photo FROM face_registry")) {
+            try (var r = query.executeQuery("SELECT emp_id,enrollment_id,encrypted_photo FROM face_registry ORDER BY emp_id")) {
                 while (r.next()) {
                     String emp = r.getString(1);
                     var row = rows.get(emp);
                     if (row == null || !row.uid.equals(r.getString(2))) throw new SecurityException();
                     var data = crypt(emp, row.branch, row.uid, "photo", r.getBytes(3), false);
-                    profiles.put(emp, Templates.read(data, vector(emp)));
+                    consumer.accept(emp, Templates.read(data, vector(emp)));
+                    count++;
                 }
             }
         }
-        if (!profiles.keySet().equals(rows.keySet())) throw new SecurityException();
-        return profiles;
+        if (count != rows.size()) throw new SecurityException();
     }
 
     List<Match> compare(Templates candidate) throws Exception {
         var matches = new ArrayList<Match>();
-        for (var entry : profiles().entrySet()) {
-            String emp = entry.getKey();
-            double score = candidate.duplicateScore(entry.getValue());
-            if (score >= Vision.REVIEW)
-                matches.add(new Match(emp, rows.get(emp).branch, Math.min(1, score)));
-        }
-        matches.sort(Comparator.comparingDouble(Match::score).reversed());
+        forEachProfile((emp, profile) -> {
+            double score = candidate.duplicateScore(profile);
+            if (score >= Vision.REVIEW) matches.add(new Match(emp, rows.get(emp).branch, score));
+        });
+        matches.sort(Comparator.comparingDouble(Match::score).reversed().thenComparing(Match::candidate));
         return matches;
     }
 

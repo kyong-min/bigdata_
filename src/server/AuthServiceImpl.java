@@ -102,27 +102,17 @@ final class AuthServiceImpl implements AuthService {
     }
 
     static boolean validSequence(byte[] packet) {
-        var bytes = java.nio.ByteBuffer.wrap(packet);
-        for (int i = 0; i < SAMPLES; i++) {
-            if (bytes.remaining() < 4) return false;
-            int size = bytes.getInt();
-            if (size <= 0 || size > bytes.remaining()) return false;
-            byte[] jpeg = new byte[size];
-            bytes.get(jpeg);
-            if (!isBoundedJpeg(jpeg)) return false;
-        }
-        return !bytes.hasRemaining();
+        var frames = AuthInput.frames(packet);
+        if (frames == null) return false;
+        for (var frame : frames)
+            if (!isBoundedJpeg(frame)) return false;
+        return true;
     }
 
-    private static boolean isBoundedJpeg(byte[] data) {
-        if (data.length < 3
-                || (data[0] & 0xFF) != 0xFF
-                || (data[1] & 0xFF) != 0xD8
-                || (data[2] & 0xFF) != 0xFF) {
-            return false;
-        }
+    private static boolean isBoundedJpeg(AuthInput.Jpeg frame) {
         var reader = ImageIO.getImageReadersByFormatName("JPEG").next();
-        try (var stream = new MemoryCacheImageInputStream(new ByteArrayInputStream(data))) {
+        try (var stream = new MemoryCacheImageInputStream(new ByteArrayInputStream(
+                frame.packet(), frame.offset(), frame.length()))) {
             reader.setInput(stream, true, true);
             int width = reader.getWidth(0);
             int height = reader.getHeight(0);

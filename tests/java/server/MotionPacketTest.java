@@ -17,4 +17,20 @@ class MotionPacketTest {
             assertEquals(count == 13, AuthServiceImpl.validSequence(packet.array()));
         }
     }
+
+    @Test void dimensionBoundaryAndFramingErrors() throws Exception {
+        for (int width : new int[]{720, 721}) {
+            var jpeg = new ByteArrayOutputStream();
+            ImageIO.write(new BufferedImage(width, 32, BufferedImage.TYPE_INT_RGB), "jpeg", jpeg);
+            var packet = ByteBuffer.allocate((4 + jpeg.size()) * 13);
+            for (int i = 0; i < 13; i++) packet.putInt(jpeg.size()).put(jpeg.toByteArray());
+            assertEquals(width == 720, AuthServiceImpl.validSequence(packet.array()));
+            assertFalse(AuthServiceImpl.validSequence(java.util.Arrays.copyOf(packet.array(), packet.capacity() - 1)));
+            assertFalse(AuthServiceImpl.validSequence(java.util.Arrays.copyOf(packet.array(), packet.capacity() + 1)));
+            packet.putInt(0, Integer.MAX_VALUE);
+            assertFalse(AuthServiceImpl.validSequence(packet.array()));
+            packet.putInt(0, -1);
+            assertFalse(AuthServiceImpl.validSequence(packet.array()));
+        }
+    }
 }

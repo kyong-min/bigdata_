@@ -301,7 +301,7 @@ LIMIT 50;
 
 ## Security checks
 
-The RMI interface exposes face authentication only. Read access history through an authorized MySQL account. Requests for the same registered employee are processed one at a time, using the canonical employee ID returned by MySQL for the five-failure lockout. Five failures within any ten-minute window lock that ID for five minutes across server restarts using MySQL time. The service rejects non-JPEG input and JPEGs over 4096 pixels on either axis. The RMI object filter caps image arrays at 5 MiB during unmarshalling.
+The RMI interface exposes face authentication only. Read access history through an authorized MySQL account. Requests for the same registered employee are processed one at a time, using the canonical employee ID returned by MySQL for the five-failure lockout. Five failures within any ten-minute window lock that ID for five minutes across server restarts using MySQL time. The service rejects non-JPEG input and JPEGs over 720 pixels on either axis. The RMI object filter caps image arrays at 5 MiB during unmarshalling.
 
 Without DB credentials, `test.AuthInputValidationTest` checks startup refusal only. For the full RMI suite use a disposable MySQL schema with the project tables, `EMPLOYEE_DB_URL=jdbc:mysql://127.0.0.1:<port>/auth_lockout_test`, service credentials, a configured matcher and TCP port 1099 free.
 

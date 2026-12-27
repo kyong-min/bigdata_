@@ -1,6 +1,8 @@
 package face;
 
 import util.RuntimePlatform;
+import util.AuthInput.Jpeg;
+import static interface_.AuthService.MAX_IMAGE_DIMENSION;
 
 import util.Events;
 import util.Events.Code;
@@ -88,11 +90,15 @@ public final class Vision implements AutoCloseable {
     record Observation(float[] vector, double live) {}
 
     Observation observe(Mat frame, Landmarks.Face points, boolean checkLive) {
-        Mat image = new Mat(), faces = new Mat(), aligned = new Mat();
+        Mat resized = new Mat(), faces = new Mat(), aligned = new Mat();
         try {
             int w = frame.cols(), h = frame.rows();
-            double scale = Math.min(720. / Math.max(w, h), Math.max(1., 256. / Math.min(w, h)));
-            Imgproc.resize(frame, image, new Size(), scale, scale);
+            double scale = Math.min((double) MAX_IMAGE_DIMENSION / Math.max(w, h), Math.max(1., 256. / Math.min(w, h)));
+            Mat image = frame;
+            if (scale != 1.) {
+                Imgproc.resize(frame, resized, new Size(), scale, scale);
+                image = resized;
+            }
             detector.setInputSize(image.size());
             detector.detect(image, faces);
             if (faces.rows() != 1 || !Core.checkRange(faces)) return null;
@@ -111,14 +117,18 @@ public final class Vision implements AutoCloseable {
             for (int i = 0; i < 128; i++) first[i] += second[i];
             return new Observation(unit(first), checkLive ? antiSpoof.score(image, box) : Double.NaN);
         } finally {
-            image.release();
+            resized.release();
             faces.release();
             aligned.release();
         }
     }
 
     public static Mat decode(byte[] jpeg) {
-        var bytes = new MatOfByte(jpeg);
+        return decode(new Jpeg(jpeg, 0, jpeg.length));
+    }
+
+    static Mat decode(Jpeg jpeg) {
+        var bytes = new MatOfByte(jpeg.offset(), jpeg.length(), jpeg.packet());
         try {
             return Imgcodecs.imdecode(bytes, Imgcodecs.IMREAD_COLOR);
         } finally {
@@ -230,7 +240,7 @@ public final class Vision implements AutoCloseable {
     }
 
     Landmarks.Face detect(Mat frame) {
-        if (frame.empty() || Math.max(frame.cols(), frame.rows()) > 720) return null;
+        if (frame.empty() || Math.max(frame.cols(), frame.rows()) > MAX_IMAGE_DIMENSION) return null;
         return landmarks.detect(frame);
     }
 
@@ -264,7 +274,7 @@ public final class Vision implements AutoCloseable {
 
         String accept(Mat frame, char expected, Landmarks.Face points) {
             if (frame.empty()
-                    || Math.max(frame.cols(), frame.rows()) > 720
+                    || Math.max(frame.cols(), frame.rows()) > MAX_IMAGE_DIMENSION
                     || signatures.size() >= interface_.AuthService.SAMPLES
                     || size != null && !size.equals(frame.size())) return "화면 크기 오류";
             if (points == null) return landmarks.faceHint();
@@ -272,7 +282,6 @@ public final class Vision implements AutoCloseable {
             Mat gray = new Mat();
             try {
                 Imgproc.cvtColor(frame, gray, Imgproc.COLOR_BGR2GRAY);
-                Rect box = bounds(points);
                 if (enroll) {
                     String hint = CaptureGuide.feedback(gray, points, expected);
                     if (hint != null) return hint;
@@ -286,6 +295,7 @@ public final class Vision implements AutoCloseable {
                 if (observation == null) return "얼굴을 확인하세요";
                 var v = observation.vector();
                 if (reference == null) {
+                    Rect box = bounds(points);
                     int x = Math.max(0, box.x - 12), y = Math.max(0, box.y - 12);
                     var crop =
                             frame.submat(

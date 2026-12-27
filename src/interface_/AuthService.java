@@ -8,7 +8,7 @@ public interface AuthService extends Remote {
     int REGISTRY_PORT = 1099;
     String BINDING = "AuthService";
     int MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-    int MAX_IMAGE_DIMENSION = 4096;
+    int MAX_IMAGE_DIMENSION = 720;
 
     int FRAMES = 9; // challenge prompts
     int SAMPLES = 13; // four additional transition images

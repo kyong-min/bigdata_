@@ -228,7 +228,7 @@ public class ClientMain {
                     if (cancelled.get()) throw new CancellationException();
                     remaining(System.nanoTime() - start);
                     if (!camera.read(frame) || frame.empty()) throw new IllegalStateException("촬영 실패");
-                    double scale = Math.min(1.0, 720.0 / Math.max(frame.cols(), frame.rows()));
+                    double scale = Math.min(1.0, (double) AuthService.MAX_IMAGE_DIMENSION / Math.max(frame.cols(), frame.rows()));
                     Mat current = frame;
                     if (scale < 1.0) {
                         Imgproc.resize(frame, scaled, new Size(), scale, scale, Imgproc.INTER_AREA);

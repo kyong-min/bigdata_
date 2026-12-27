@@ -130,16 +130,14 @@ public final class Maintenance {
             else if (args[0].equals("audit")) {
                 try (var db = open()) {
                     var previous = new TreeMap<String, Templates>();
-                    for (var entry : db.profiles().entrySet()) {
-                        String id = entry.getKey();
-                        var v = entry.getValue();
+                    db.forEachProfile((id, v) -> {
                         for (var old : previous.entrySet()) {
                             double score = v.duplicateScore(old.getValue());
                             if (score >= Vision.REVIEW)
                                 System.out.printf("%s %s %.4f%n", id, old.getKey(), score);
                         }
                         previous.put(id, v);
-                    }
+                    });
                 }
                 return;
             } else {

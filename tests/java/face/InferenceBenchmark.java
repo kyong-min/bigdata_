@@ -15,8 +15,8 @@ public final class InferenceBenchmark {
         int defaults = Core.getNumThreads();
         try (var vision = new Vision(); var model = new Landmarks()) {
             var reference = vision.reference(jpeg);
-            byte[][] images = new byte[AuthService.SAMPLES][];
-            Arrays.fill(images, jpeg);
+            var images = new util.AuthInput.Jpeg[AuthService.SAMPLES];
+            Arrays.fill(images, new util.AuthInput.Jpeg(jpeg, 0, jpeg.length));
             for (String arg : args.length == 0 ? new String[]{"default"} : args) {
                 int threads = arg.equals("default") ? defaults : Integer.parseInt(arg);
                 if (threads < 1 || threads > 256) throw new IllegalArgumentException();

@@ -60,4 +60,13 @@ class TemplatesTest {
         java.nio.ByteBuffer.wrap(data).putFloat(8, Float.NaN);
         assertThrows(IllegalArgumentException.class, () -> Templates.read(data, vector(0)));
     }
+
+    @Test void externalMutationCannotInvalidateCachedNorms() {
+        var input = vector(0);
+        var profile = Templates.single(input);
+        Arrays.fill(input, 0);
+        Arrays.fill(profile.primary(), 0);
+        assertEquals(1, profile.duplicateScore(Templates.single(vector(0))), 1e-6);
+        assertTrue(profile.matches(vector(0)));
+    }
 }
